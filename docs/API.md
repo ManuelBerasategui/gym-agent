@@ -83,3 +83,10 @@ Ejemplo: usuario "recién terminé 3 series de press inclinado" → agente "¿Cu
 "18 kilos" → "¿Cuántas repeticiones…?" → "10" → "Anotado: 3 series de …, 10 × 18 kg. …".
 También entiende: "¿qué toca hoy?", "¿cuánto peso uso?", "máquina ocupada", "deshacer" (borra la última serie), "terminé".
 El micrófono es solo otra entrada: `listen(texto => chatTurn(texto, ...))`. Ver `src/app/agent-lab/page.tsx` como ejemplo completo.
+
+---
+# Coach integrado
+- `<CoachChat boot session onSession />` (`src/components/CoachChat.tsx`): pantalla Coach completa, ya montada en la pestaña "Coach" de `page.tsx`.
+- `sendToCoach(messages, state, ctx)`: usa la Edge Function `coach` (LLM con herramientas sobre Supabase); sin API key responde con reglas.
+- `saveProfile({ goal, daysPerWeek, heightCm, weightKg })`: guarda la encuesta; se lee en `boot.prefs.profile`.
+- Antes de pushear: `npx next build`. No leer `new Date()` durante el render sin Suspense (rompe el build de producción).
