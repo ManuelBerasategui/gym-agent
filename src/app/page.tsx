@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
-import FoodTracker from "@/components/FoodTracker";
+import FoodScreen from "@/components/FoodScreen";
 import Landing from "@/components/Landing";
 import { bootAgent, getCalendar, getHistory, interpretVoice } from "@/lib/agent";
 import { finishSession, logSet, swapExercise } from "@/lib/gym";
@@ -25,7 +25,7 @@ const TEMPLATE_OPTIONS: { value: TemplateKey; label: string }[] = [
   { value: "legs", label: "Piernas" },
 ];
 const VISIBLE_OPTIONS: { key: keyof UserPrefs["visible"]; label: string; description: string }[] = [
-  { key: "food", label: "Registro de comida", description: "Fotos y nutrientes de lo que comés" },
+  { key: "food", label: "Registro de comida", description: "Lo que comés y sus nutrientes" },
   { key: "calendar", label: "Calendario", description: "Qué tocó y qué hiciste" },
   { key: "timer", label: "Descanso", description: "Tiempo entre series" },
   { key: "coachTips", label: "Propuestas para hoy", description: "Sugerencias para tu rutina" },
@@ -385,7 +385,7 @@ export default function Home() {
     void bootAgent().then(setBoot).catch(() => undefined);
   }} />{bottomNav}</main>;
 
-  if (page === "food" && prefs?.visible.food !== false) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodTracker entries={[]} />{bottomNav}</main>;
+  if (page === "food" && prefs?.visible.food !== false) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
   if (page === "preferences" && prefs) return <main className="phone-app preferences-screen">{mainHeader("Tu pantalla")}<section className="preferences-content"><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={option.key === "food" ? prefs.visible.food !== false : Boolean(prefs.visible[option.key])} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>Te avisamos cuando toque entrenar.</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void savePreferences({ notificationsEnabled: event.target.checked })} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
