@@ -1,1 +1,4 @@
 project_id = "gym-agent"
+
+[auth]
+enable_anonymous_sign_ins = true

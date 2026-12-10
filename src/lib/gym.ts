@@ -1,0 +1,266 @@
+import { supabase } from "@/lib/supabase";
+import { askCoach } from "@/lib/coach";
+import type {
+  CoachContext,
+  CoachResponse,
+  Exercise,
+  Feel,
+  LogSetInput,
+  Session,
+  SessionExercise,
+  SessionSummary,
+  SetLog,
+} from "@/types/gym";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+// ---------- Auth ----------
+
+/** Garantiza un usuario (anónimo) con sesión. Se llama solo desde las demás funciones. */
+export async function ensureAuth(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  if (data.session) return data.session.user.id;
+  const { data: created, error } = await supabase.auth.signInAnonymously();
+  if (error || !created.user) throw new Error(`Auth anónima falló: ${error?.message ?? "sin usuario"}`);
+  return created.user.id;
+}
+
+// ---------- Mapeos fila -> tipo ----------
+
+const toExercise = (r: any): Exercise => ({
+  id: r.id,
+  name: r.name,
+  muscleGroup: r.muscle_group,
+  swapGroup: r.swap_group,
+  defaultSets: r.default_sets,
+  defaultReps: r.default_reps,
+  defaultWeightKg: Number(r.default_weight_kg),
+  restSeconds: r.rest_seconds,
+});
+
+const toSet = (r: any): SetLog => ({
+  id: r.id,
+  sessionExerciseId: r.session_exercise_id,
+  setNumber: r.set_number,
+  reps: r.reps,
+  weightKg: Number(r.weight_kg),
+  restSeconds: r.rest_seconds,
+  feel: r.feel,
+  createdAt: r.created_at,
+});
+
+const toSessionExercise = (r: any, previous: SessionExercise["previous"]): SessionExercise => ({
+  id: r.id,
+  sessionId: r.session_id,
+  position: r.position,
+  exercise: toExercise(r.exercise),
+  targetSets: r.target_sets,
+  targetReps: r.target_reps,
+  targetWeightKg: Number(r.target_weight_kg),
+  restSeconds: r.rest_seconds,
+  sets: (r.sets ?? []).map(toSet).sort((a: SetLog, b: SetLog) => a.setNumber - b.setNumber),
+  previous,
+});
+
+const SESSION_SELECT = "*, session_exercises(*, exercise:exercises(*), sets(*))";
+
+/** Última serie de cada ejercicio en OTRAS sesiones (para "la última: 40 kg × 8"). */
+async function loadPrevious(sessionId: string): Promise<Map<string, { weightKg: number; reps: number }>> {
+  const { data, error } = await supabase
+    .from("sets")
+    .select("reps, weight_kg, created_at, session_exercises!inner(exercise_id, session_id)")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  if (error) throw new Error(error.message);
+  const map = new Map<string, { weightKg: number; reps: number }>();
+  for (const row of (data ?? []) as any[]) {
+    const se = row.session_exercises;
+    if (se.session_id === sessionId || map.has(se.exercise_id)) continue;
+    map.set(se.exercise_id, { weightKg: Number(row.weight_kg), reps: row.reps });
+  }
+  return map;
+}
+
+async function loadSession(sessionId: string): Promise<Session> {
+  const [{ data, error }, previous] = await Promise.all([
+    supabase.from("sessions").select(SESSION_SELECT).eq("id", sessionId).single(),
+    loadPrevious(sessionId),
+  ]);
+  if (error || !data) throw new Error(error?.message ?? "Sesión no encontrada");
+  const d: any = data;
+  return {
+    id: d.id,
+    title: d.title,
+    date: d.session_date,
+    status: d.status,
+    startedAt: d.started_at,
+    finishedAt: d.finished_at,
+    exercises: (d.session_exercises as any[])
+      .sort((a, b) => a.position - b.position)
+      .map((r) => toSessionExercise(r, previous.get(r.exercise_id) ?? null)),
+  };
+}
+
+// ---------- API pública (lo que consume la UI) ----------
+
+/** Carga la rutina de hoy; la crea la primera vez (con la rutina por defecto). */
+export async function getTodaySession(): Promise<Session> {
+  await ensureAuth();
+  const { data: sid, error } = await supabase.rpc("get_or_create_today_session");
+  if (error || !sid) throw new Error(error?.message ?? "No se pudo crear la sesión");
+  return loadSession(sid as string);
+}
+
+/** Contexto compacto para el coach a partir de la sesión cargada. */
+export function buildCoachContext(session: Session, sessionExerciseId: string, lastSet?: SetLog): CoachContext {
+  const idx = session.exercises.findIndex((e) => e.id === sessionExerciseId);
+  const cur = session.exercises[idx];
+  const doneSets = session.exercises.reduce((n, e) => n + e.sets.length, 0);
+  return {
+    sessionId: session.id,
+    title: session.title,
+    elapsedMinutes: Math.round((Date.now() - new Date(session.startedAt).getTime()) / 60000),
+    completedSets: doneSets,
+    totalSets: session.exercises.reduce((n, e) => n + e.targetSets, 0),
+    current: {
+      sessionExerciseId: cur.id,
+      name: cur.exercise.name,
+      muscleGroup: cur.exercise.muscleGroup,
+      setsDone: cur.sets.length,
+      targetSets: cur.targetSets,
+      targetReps: cur.targetReps,
+      targetWeightKg: cur.targetWeightKg,
+      restSeconds: cur.restSeconds,
+    },
+    lastSet: lastSet ? { reps: lastSet.reps, weightKg: lastSet.weightKg, feel: lastSet.feel } : undefined,
+    previous: cur.previous,
+    remainingExercises: session.exercises
+      .filter((e, i) => i > idx && e.sets.length < e.targetSets)
+      .map((e) => e.exercise.name),
+  };
+}
+
+/**
+ * Guarda una serie (peso en kg, reps, descanso, feel) y devuelve la decisión del coach
+ * para la próxima. Devuelve la sesión actualizada para que la UI solo haga setState.
+ */
+export async function logSet(input: LogSetInput): Promise<{ set: SetLog; decision: CoachResponse; session: Session }> {
+  await ensureAuth();
+  const { data: se, error: seErr } = await supabase
+    .from("session_exercises")
+    .select("session_id, sets(set_number)")
+    .eq("id", input.sessionExerciseId)
+    .single();
+  if (seErr || !se) throw new Error(seErr?.message ?? "Ejercicio de sesión no encontrado");
+  const setNumber = ((se as any).sets as any[]).length + 1;
+
+  const { data: row, error } = await supabase
+    .from("sets")
+    .insert({
+      session_exercise_id: input.sessionExerciseId,
+      set_number: setNumber,
+      reps: input.reps,
+      weight_kg: input.weightKg,
+      rest_seconds: input.restSeconds ?? null,
+      feel: (input.feel ?? null) as Feel | null,
+    })
+    .select()
+    .single();
+  if (error || !row) throw new Error(error?.message ?? "No se pudo guardar la serie");
+  const set = toSet(row);
+
+  const session = await loadSession((se as any).session_id);
+  const decision = await askCoach({ kind: "after_set", context: buildCoachContext(session, input.sessionExerciseId, set) });
+
+  // Persistimos el ajuste como objetivo de la próxima serie.
+  if (decision.next) {
+    await supabase
+      .from("session_exercises")
+      .update({ target_weight_kg: decision.next.weightKg, rest_seconds: decision.next.restSeconds })
+      .eq("id", input.sessionExerciseId);
+    const cur = session.exercises.find((e) => e.id === input.sessionExerciseId);
+    if (cur) {
+      cur.targetWeightKg = decision.next.weightKg;
+      cur.restSeconds = decision.next.restSeconds;
+    }
+  }
+  return { set, decision, session };
+}
+
+/** "Máquina ocupada": cambia el ejercicio por uno equivalente (mismo swapGroup). */
+export async function swapExercise(sessionExerciseId: string): Promise<{ session: Session; message: string }> {
+  await ensureAuth();
+  const { data: se, error } = await supabase
+    .from("session_exercises")
+    .select("session_id, exercise_id, exercise:exercises(*)")
+    .eq("id", sessionExerciseId)
+    .single();
+  if (error || !se) throw new Error(error?.message ?? "Ejercicio no encontrado");
+  const current = toExercise((se as any).exercise);
+
+  const { data: inSession } = await supabase
+    .from("session_exercises")
+    .select("exercise_id")
+    .eq("session_id", (se as any).session_id);
+  const used = new Set((inSession ?? []).map((r: any) => r.exercise_id));
+
+  const { data: options } = await supabase
+    .from("exercises")
+    .select("*")
+    .eq("swap_group", current.swapGroup)
+    .order("name");
+  const pick = (options ?? []).find((o: any) => !used.has(o.id));
+  if (!pick) {
+    const session = await loadSession((se as any).session_id);
+    return { session, message: `No hay otro equivalente a ${current.name}. Probá hacerlo más tarde.` };
+  }
+  const replacement = toExercise(pick);
+  const { error: upErr } = await supabase
+    .from("session_exercises")
+    .update({
+      exercise_id: replacement.id,
+      target_weight_kg: replacement.defaultWeightKg,
+      rest_seconds: replacement.restSeconds,
+    })
+    .eq("id", sessionExerciseId);
+  if (upErr) throw new Error(upErr.message);
+  const session = await loadSession((se as any).session_id);
+  return { session, message: `${current.name} ocupada. Hacé ${replacement.name}: mismo músculo, sin esperar.` };
+}
+
+/** Cierra la sesión y devuelve el resumen + peso de partida para la próxima vez. */
+export async function finishSession(sessionId: string): Promise<SessionSummary> {
+  await ensureAuth();
+  const session = await loadSession(sessionId);
+  await supabase
+    .from("sessions")
+    .update({ status: "finished", finished_at: new Date().toISOString() })
+    .eq("id", sessionId);
+
+  const done = session.exercises.filter((e) => e.sets.length > 0);
+  const exercises = done.map((e) => {
+    const best = Math.max(...e.sets.map((s) => s.weightKg));
+    const last = e.sets[e.sets.length - 1];
+    return {
+      name: e.exercise.name,
+      sets: e.sets.length,
+      bestWeightKg: best,
+      previousWeightKg: e.previous?.weightKg ?? null,
+      improved: e.previous ? best > e.previous.weightKg : false,
+      nextStartWeightKg: last.feel === "hard" ? last.weightKg : e.targetWeightKg,
+    };
+  });
+  const totalSets = done.reduce((n, e) => n + e.sets.length, 0);
+  const totalVolumeKg = Math.round(done.reduce((n, e) => n + e.sets.reduce((v, s) => v + s.weightKg * s.reps, 0), 0));
+  const improvedCount = exercises.filter((e) => e.improved).length;
+  return {
+    sessionId,
+    durationMinutes: Math.max(1, Math.round((Date.now() - new Date(session.startedAt).getTime()) / 60000)),
+    totalSets,
+    totalVolumeKg,
+    exercises,
+    message: improvedCount
+      ? `Mejoraste en ${improvedCount} ejercicio${improvedCount > 1 ? "s" : ""}. La próxima arrancamos más arriba.`
+      : "Sesión completa. La próxima vez buscamos subir.",
+  };
+}
