@@ -61,3 +61,25 @@ import type { Session, SessionExercise, CoachResponse, SessionSummary } from "@/
 Si `type:"log"` y `entry.missing` está vacío → `logVoiceEntry(entry)` guarda las N series y devuelve `{session, message}`.
 Si falta algo (`missing`: "exercise"|"reps"|"weight") preguntarle al usuario ese dato puntual.
 Entiende "hice cuatro series de ocho con cuarenta kilos de press banca", "press militar 3 por 10 con 12 y medio", "dos coma cinco kilos".
+
+---
+# CHAT con el agente (reemplaza el flujo de voz suelto) — `src/lib/chat.ts`
+
+La UI principal de interacción es un chat. El agente registra series y **pregunta lo que falte** (ejercicio, peso, repeticiones).
+
+```ts
+import { chatTurn, openingMessages } from "@/lib/chat";
+import { EMPTY_CHAT } from "@/types/gym";           // estado inicial
+const boot = await bootAgent();
+setMessages(openingMessages(boot));                  // primer mensaje: el agente propone solo
+// cada vez que el usuario escribe o dicta (listen() -> texto):
+const r = await chatTurn(texto, state, { session, brief: boot.brief, currentExerciseId });
+setState(r.state);                                   // GUARDAR: guarda si hay una pregunta pendiente
+if (r.session) setSession(r.session);                // refrescar progreso
+addAgentMessage(r.reply);                            // mostrar la respuesta tal cual
+if (r.finished) { /* sesión cerrada */ }
+```
+Ejemplo: usuario "recién terminé 3 series de press inclinado" → agente "¿Cuánto peso usaste en Press inclinado…?" →
+"18 kilos" → "¿Cuántas repeticiones…?" → "10" → "Anotado: 3 series de …, 10 × 18 kg. …".
+También entiende: "¿qué toca hoy?", "¿cuánto peso uso?", "máquina ocupada", "deshacer" (borra la última serie), "terminé".
+El micrófono es solo otra entrada: `listen(texto => chatTurn(texto, ...))`. Ver `src/app/agent-lab/page.tsx` como ejemplo completo.

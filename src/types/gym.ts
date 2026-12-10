@@ -197,3 +197,12 @@ export type AgentBoot = {
   weekPlanned: number;
   doneToday: boolean;
 };
+
+// ---------- Chat con el agente ----------
+export type ChatMessage = { role: "user" | "agent"; text: string };
+export type ChatState = {
+  /** Registro a medio completar: el agente está esperando un dato. */
+  pending: VoiceEntry | null;
+  asking: "exercise" | "weight" | "reps" | null;
+};
+export const EMPTY_CHAT: ChatState = { pending: null, asking: null };

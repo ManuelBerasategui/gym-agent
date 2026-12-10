@@ -48,7 +48,7 @@ const ALIASES: Record<string, string[]> = {
   "press inclinado con mancuernas": ["inclinado"], "press frances": ["frances"], "paja": ["pajaros"],
 };
 
-function matchExercise(utterance: string, session: Session) {
+export function matchExercise(utterance: string, session: Session) {
   const u = normalize(utterance);
   let best: { id: string; name: string; score: number } | null = null;
   for (const se of session.exercises) {
@@ -62,7 +62,7 @@ function matchExercise(utterance: string, session: Session) {
 }
 
 /** Interpreta lo que dijo el usuario. No guarda nada: devuelve qué entendió y qué falta. */
-export function parseVoice(transcript: string, session: Session, fallbackExerciseId?: string): VoiceEntry {
+export function parseVoice(transcript: string, session: Session, fallbackExerciseId?: string, opts: { assumeDefaults?: boolean } = {}): VoiceEntry {
   const text = wordsToDigits(transcript);
   const num = "(\\d+(?:\\.\\d+)?)";
 
@@ -87,8 +87,8 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
   // Lo que no dijo, se completa con lo planeado para ese ejercicio.
   const planned = session.exercises.find((e) => e.id === target?.id);
   const assumed: VoiceEntry["assumed"] = [];
-  if (planned && reps === null) { reps = planned.targetReps; assumed.push("reps"); }
-  if (planned && weight === null) { weight = planned.targetWeightKg; assumed.push("weight"); }
+  if (opts.assumeDefaults && planned && reps === null) { reps = planned.targetReps; assumed.push("reps"); }
+  if (opts.assumeDefaults && planned && weight === null) { weight = planned.targetWeightKg; assumed.push("weight"); }
 
   const missing: VoiceEntry["missing"] = [];
   if (!target) missing.push("exercise");
