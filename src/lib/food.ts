@@ -106,7 +106,7 @@ export async function getFoodHistory(days = 14): Promise<FoodHistoryDay[]> {
   if (error) throw new Error("No pudimos cargar tus comidas anteriores.");
   const byDay = new Map<string, FoodHistoryDay>();
   for (const r of (data ?? []) as any[]) {
-    const d = byDay.get(r.food_date) ?? { date: r.food_date, meals: [], caloriesKcal: 0, proteinG: 0, carbohydratesG: 0, fatG: 0 };
+    const d: FoodHistoryDay = byDay.get(r.food_date) ?? { date: r.food_date, meals: [], caloriesKcal: 0, proteinG: 0, carbohydratesG: 0, fatG: 0 };
     d.meals.push(r.name); d.caloriesKcal += Number(r.calories_kcal); d.proteinG += Number(r.protein_g); d.carbohydratesG += Number(r.carbohydrates_g); d.fatG += Number(r.fat_g);
     byDay.set(r.food_date, d);
   }
