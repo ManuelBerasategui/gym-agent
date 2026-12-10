@@ -40,11 +40,11 @@ const toPrefs = (r: any): UserPrefs => ({
 /** Devuelve las preferencias del usuario (las crea con valores por defecto la 1ª vez). */
 export async function getPrefs(): Promise<UserPrefs> {
   const uid = await ensureAuth();
-  const { data } = await supabase.from("user_prefs").select("*").eq("user_id", uid).maybeSingle();
-  if (data) return toPrefs(data);
-  const { data: created, error } = await supabase.from("user_prefs").insert({ user_id: uid }).select().single();
-  if (error || !created) throw new Error(error?.message ?? "No se pudieron crear las preferencias");
-  return toPrefs(created);
+  // upsert idempotente: seguro aunque se llame en paralelo en la primera visita
+  await supabase.from("user_prefs").upsert({ user_id: uid }, { onConflict: "user_id", ignoreDuplicates: true });
+  const { data, error } = await supabase.from("user_prefs").select("*").eq("user_id", uid).single();
+  if (error || !data) throw new Error(error?.message ?? "No se pudieron cargar las preferencias");
+  return toPrefs(data);
 }
 
 /** Cambia preferencias. Ej: setPrefs({ visible: { calendar: false } }) oculta el calendario. */
