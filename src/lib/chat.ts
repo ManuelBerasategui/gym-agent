@@ -58,6 +58,18 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   }
   if (!session) return { reply: "Todavía no tenés rutina para hoy. Decime qué querés entrenar (pecho, espalda, piernas o cuerpo completo) y te la armo.", state: EMPTY_CHAT, session };
 
+  // Habla de lo que VA a hacer, no de algo hecho: orientarlo sin registrar nada.
+  const isDone = /(hice|termine|acabo|complete|meti|saque|levante|\bfueron\b)/.test(t);
+  if (!isDone && !(state.pending && isAnswer) && /(quier|quisiera|voy a|vamos a|me toca|tengo que|arranco con|empiezo con|como (se )?hago|como se hace)/.test(t)) {
+    const m = matchExercise(userText, session);
+    const ex = m && m.score >= 6 ? session.exercises.find((e) => e.id === m.id) : null;
+    if (ex) {
+      const w = brief.suggestions.find((x) => x.exerciseName === ex.exercise.name)?.suggestedWeightKg ?? ex.targetWeightKg;
+      return { reply: `Dale. ${ex.exercise.name}: ${ex.targetSets} series de ${ex.targetReps} con ${kg(w)} kg. Contame cuando termines.`, state: EMPTY_CHAT, session };
+    }
+    if (!/(deshacer|terminar|cerrar|ocupad|peso|que toca|que entreno)/.test(t)) return { reply: "¿Qué querés hacer? Te puedo armar una rutina de pecho, espalda, piernas o cuerpo completo, cambiarte un ejercicio o anotar lo que hiciste.", state: EMPTY_CHAT, session };
+  }
+
   // 1) Estoy esperando un dato del usuario
   if (state.pending && state.asking && !isNewTopic) {
     const entry: VoiceEntry = { ...state.pending, missing: [...state.pending.missing] };
@@ -128,7 +140,9 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
     const lines = s.exercises.map((e) => `• ${e.name}: ${e.sets} series, mejor ${kg(e.bestWeightKg)} kg → la próxima arrancá en ${kg(e.nextStartWeightKg)} kg`).join("\n");
     return { reply: `Entrenamiento cerrado. ${s.totalSets} series, ${s.totalVolumeKg} kg movidos en ${s.durationMinutes} min.\n${lines}\n${s.message}`, state: EMPTY_CHAT, session, finished: true };
   }
-  if (intent.type === "log") return finishEntry(intent.entry, session);
+  // Sin señal de que hizo algo (verbo, número o ejercicio nombrado) no se asume una serie.
+  const evidence = isDone || /\d/.test(wordsToDigits(userText)) || /(series?|repes|repeticiones|kilos?)/.test(t) || (matchExercise(userText, session)?.score ?? 0) >= 6;
+  if (intent.type === "log" && evidence) return finishEntry(intent.entry, session);
   return { reply: "No te entendí. Contame qué hiciste, por ejemplo: \"hice 3 series de press banca con 40 kilos\".", state: EMPTY_CHAT, session };
 }
 
@@ -145,13 +159,17 @@ const FULL_BODY = { title: "Cuerpo completo", exercises: ["Prensa", "Press de pe
 /** Respaldo sin LLM: rutinas y preguntas típicas. null = no es un pedido general. */
 async function generalReply(t: string, session: Session | null): Promise<ChatResult | null> {
   const say = (reply: string, s = session): ChatResult => ({ reply, state: EMPTY_CHAT, session: s });
+  if (/^(gracias|genial|dale|ok|joya|buenisimo|perfecto)\b/.test(t) && t.length < 25) return say("¡Vamos! Contame cuando hagas el próximo ejercicio.");
   if (/(dolor|me duele|lesion|mareo|mareado)/.test(t)) return say("Pará ahí. No fuerces ese movimiento; si el dolor es fuerte o sigue, consultá a un profesional. Si querés, armamos otra cosa para hoy.");
   if (/(cuantos dias|cuantas veces)/.test(t)) return say("Si recién arrancás, 3 días por semana rinden muchísimo: un día entrenás, otro descansás. Cuando te sientas cómodo, pasamos a 4.");
   if (/^(hola|buenas|buen dia|que tal|que onda)\b/.test(t) && t.length < 25) return say("¡Buenas! ¿Qué entrenamos hoy? Te armo una rutina o registramos lo que ya hiciste.");
   const isLog = /(hice|termine|\d+\s*(series|x|por|kilos|kg|rep))/.test(t);
   const wants = /(rutina|arma|crea|quiero entrenar|entrenar|empezar|principiante|toca hacer|hagamos|hoy quiero)/.test(t);
+  // "quiero hacer piernas hoy", "mejor espalda", "cambiame a pecho": pide rutina, no cuenta una serie
+  const asksMuscle = /(pecho|hombros?|triceps|espalda|biceps|piernas?|gluteos?|cuadriceps|cuerpo completo|full body)/.test(t)
+    && /(quier|quisiera|hacer|hoy|vamos|prefier|mejor|cambi|dame|toca|prepar|tengo ganas)/.test(t) && !/(curl|press|polea|maquina|elevaci|extension)/.test(t);
   const bare = /^(pecho|hombros?|triceps|espalda|biceps|piernas?|cuerpo completo|full body|todo)[.! ]*$/.test(t);
-  if (!isLog && !/que toca|rutina de hoy/.test(t) && (wants || bare)) {
+  if (!isLog && !/que toca|rutina de hoy/.test(t) && (wants || bare || asksMuscle)) {
     const tpl = /(piern|gluteo|cuadriceps)/.test(t) ? TEMPLATES.legs : /(espalda|biceps)/.test(t) ? TEMPLATES.pull : /(pecho|hombro|triceps)/.test(t) ? TEMPLATES.push
       : /(cuerpo completo|full|todo|principiante|empezar|primera|simple)/.test(t) ? FULL_BODY : null;
     if (!tpl) return say("Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?");

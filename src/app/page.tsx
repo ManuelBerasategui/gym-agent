@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
 import FoodScreen from "@/components/FoodScreen";
 import Landing from "@/components/Landing";
+import { demoRequested, loadDemoHistory } from "@/lib/demo";
 import { bootAgent, getCalendar, getHistory, interpretVoice } from "@/lib/agent";
 import { finishSession, logSet, swapExercise } from "@/lib/gym";
 import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
@@ -103,7 +104,7 @@ export default function Home() {
           const parsed = JSON.parse(saved) as Survey;
           setSurvey(parsed);
           setSurveyDone(true);
-        }
+        } else if (demoRequested()) setSurveyDone(true);
       } catch { /* Si el navegador no permite guardar localmente, mostramos la encuesta. */ }
       setSurveyChecked(true);
       setVoiceSupported(speechSupported());
@@ -114,7 +115,7 @@ export default function Home() {
   useEffect(() => {
     if (!surveyChecked || !surveyDone) return;
     let cancelled = false;
-    bootAgent().then((result) => {
+    (demoRequested() ? loadDemoHistory() : Promise.resolve()).then(() => bootAgent()).then((result) => {
       if (cancelled) return;
       setBoot(result);
       setSession(result.session);
@@ -127,6 +128,11 @@ export default function Home() {
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [surveyChecked, surveyDone, bootAttempt]);
+
+  useEffect(() => {
+    if (page !== "calendar" || calendarMode !== "list" || calendarLoading) return;
+    document.querySelector(".calendar-day-card.today")?.scrollIntoView({ block: "center" });
+  }, [page, calendarMode, calendarLoading, calendarDays]);
 
   const exercises = session?.exercises ?? EMPTY_EXERCISES;
   const activeExercise = exercises.find((exercise) => exercise.sets.length < exercise.targetSets) ?? null;

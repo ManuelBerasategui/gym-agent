@@ -105,6 +105,9 @@ export async function createRoutine(title: string, names: string[]): Promise<Ses
       target_reps: e.default_reps, target_weight_kg: history.get(e.id)?.weightKg ?? Number(e.default_weight_kg), rest_seconds: e.rest_seconds }));
   if (rows.length) { const { error: e } = await supabase.from("session_exercises").insert(rows); if (e) throw new Error(e.message); }
   if (drop.length) await supabase.from("session_exercises").delete().in("id", drop);
+  // Lo ya hecho de otra rutina queda como completo, para que el próximo ejercicio sea de la nueva.
+  for (const k of kept.filter((e) => !names.includes(e.exercise.name) && e.sets.length < e.targetSets))
+    await supabase.from("session_exercises").update({ target_sets: k.sets.length }).eq("id", k.id);
   return loadSession(s.id);
 }
 
