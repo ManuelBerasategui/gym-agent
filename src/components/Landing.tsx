@@ -1,31 +1,48 @@
 import css from "./Landing.module.css";
 
-/** Portada para quien entra por primera vez: explica la app antes de la encuesta. */
+const WEEK = ["L", "M", "M", "J", "V", "S", "D"];
+
+/** Portada de primera visita: el celular en foco, la app desenfocada a los costados. */
 export default function Landing({ onStart }: { onStart: () => void }) {
   return (
-    <main className={css.page}>
-      <section className={css.hero}>
-        <div>
-          <p className={css.brand}>GYM <b>AGENT</b></p>
-          <h1>Entrená. El coach anota y te dice qué sigue.</h1>
-          <p className={css.lead}>Hablale como a un compañero de gimnasio. Registra tus series, te propone cuánto subir y te cambia el ejercicio si la máquina está ocupada.</p>
-          <button onClick={onStart}>Empezar a entrenar</button>
-          <p className={css.note}>Gratis y sin registrarte.</p>
+    <main className={css.stage}>
+      <div className={`${css.phone} ${css.left}`} aria-hidden>
+        <div className={css.screen}>
+          <strong className={css.title}>Diciembre</strong>
+          <div className={css.cal}>{WEEK.map((d, i) => <i key={i}>{d}</i>)}{Array.from({ length: 35 }, (_, i) => <b key={i} className={[1, 2, 4, 8, 9, 11, 15].includes(i) ? css.done : ""}>{i + 1}</b>)}</div>
+          <div className={css.block} /><div className={css.block} />
         </div>
-        <div className={css.chat} aria-label="Ejemplo de conversación con el coach">
-          <p className={css.agent}>Hoy toca pecho, hombro y tríceps. ¿Probás subir 2,5 kg en press banca?</p>
-          <p className={css.user}>Recién terminé 3 series de press inclinado</p>
-          <p className={css.agent}>¡Bien ahí! ¿Con cuánto peso y cuántas repeticiones?</p>
-          <p className={css.user}>18 kilos, 10 repes</p>
-          <p className={css.agent}>Anotado: 3 series de 10 × 18 kg. Te queda una.</p>
+      </div>
+      <div className={`${css.phone} ${css.right}`} aria-hidden>
+        <div className={css.screen}>
+          <strong className={css.title}>Press banca</strong>
+          <div className={css.weight}>42,5</div>
+          <div className={css.feel}><span /><span /><span /></div>
+          <div className={css.block} /><div className={css.cta} />
         </div>
+      </div>
+
+      <section className={css.copy}>
+        <p className={css.brand}>Gym Agent</p>
+        <h1>Vos entrená. El coach anota.</h1>
+        <p className={css.lead}>Contale qué hiciste, hablando. Registra tus series y te dice cuánto subir.</p>
+        <button onClick={onStart}>Empezar a entrenar</button>
       </section>
-      <section className={css.points}>
-        <div><h2>Te avisa qué toca</h2><p>Abrís la app y ya sabés qué entrenar y con qué peso arrancar, según lo que hiciste la última vez.</p></div>
-        <div><h2>Le hablás y anota</h2><p>Dictale las series en criollo. Si falta un dato, te lo pregunta.</p></div>
-        <div><h2>La armás a tu gusto</h2><p>Calendario, historial, descansos: mostrá lo que usás y escondé el resto.</p></div>
-      </section>
-      <section className={css.last}><h2>¿Qué entrenamos hoy?</h2><button onClick={onStart}>Empezar a entrenar</button></section>
+
+      <div className={`${css.phone} ${css.focus}`} role="img" aria-label="Ejemplo: el usuario cuenta que terminó tres series y el coach le pregunta el peso y las registra">
+        <div className={css.screen}>
+          <strong className={css.title}>Tu coach</strong>
+          <div className={css.progress}><b>Press inclinado</b><span>3/4 series</span></div>
+          <div className={css.chat}>
+            <p className={css.agent}>Hoy toca pecho, hombro y tríceps. ¿Probás subir 2,5 kg en press banca?</p>
+            <p className={css.user}>Recién terminé 3 series de press inclinado</p>
+            <p className={css.agent}>¡Bien ahí! ¿Con cuánto peso y cuántas repeticiones?</p>
+            <p className={css.user}>18 kilos, 10 repes</p>
+            <p className={css.agent}>Anotado: 3 series de 10 × 18 kg. Te queda una.</p>
+          </div>
+          <div className={css.input}><span>Contame qué hiciste</span><em><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></em></div>
+        </div>
+      </div>
     </main>
   );
 }

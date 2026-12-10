@@ -285,3 +285,12 @@ button:focus-visible,input:focus-visible,summary:focus-visible { outline:3px sol
 @media (prefers-reduced-motion:reduce) { .mic-pulse { animation:none; } }
 
 .phone-app.coach-screen { height:100dvh; min-height:0; padding:0 0 calc(61px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; }
+
+/* En escritorio la app sigue en formato celular, en foco sobre un fondo desenfocado. */
+@media (min-width:760px) {
+  body:has(.phone-app) { background:#c23d16; isolation:isolate; }
+  body:has(.phone-app)::before { content:""; position:fixed; z-index:-1; inset:-40px; filter:blur(38px); background:
+    linear-gradient(#f3d9cc,#f3d9cc) 6% 60%/20% 62% no-repeat, linear-gradient(#8f2a0b,#8f2a0b) 13% 20%/16% 22% no-repeat,
+    linear-gradient(#f3d9cc,#f3d9cc) 95% 30%/20% 62% no-repeat, linear-gradient(#8f2a0b,#8f2a0b) 88% 86%/16% 24% no-repeat; }
+  .phone-app { box-shadow:0 0 80px rgba(60,12,0,.45); }
+}
