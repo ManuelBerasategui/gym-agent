@@ -159,6 +159,8 @@ export type VoiceEntry = {
   weightKg: number | null;
   /** Lo que falta para poder guardar (la UI puede preguntar). */
   missing: ("exercise" | "reps" | "weight")[];
+  /** Datos que el usuario no dijo y se completaron con lo planeado (la UI puede avisar "asumí 10 × 16 kg"). */
+  assumed: ("reps" | "weight")[];
 };
 
 // ---------- Historial, calendario y arranque del agente ----------

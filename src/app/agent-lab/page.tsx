@@ -78,6 +78,7 @@ export default function AgentLab() {
           {boot?.prefs.visible.voice && <button className={btn + " !bg-blue-600"} disabled={!speechSupported() || listening}
             onClick={() => { setListening(true); listen((t) => { setText(t); hear(t); }, () => setListening(false)); }}>{listening ? "Escuchando…" : "🎤"}</button>}
         </div>
+        {msg && <div className="bg-zinc-800 rounded p-3 mt-3 text-sm">{msg}</div>}
         <button className={btn + " !bg-zinc-700 mt-3"} onClick={() => hear("terminé")}>Terminar entrenamiento</button>
       </div>}
 

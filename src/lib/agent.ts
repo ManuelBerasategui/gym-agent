@@ -78,7 +78,7 @@ export async function bootAgent(): Promise<AgentBoot> {
 export function interpretVoice(transcript: string, session: Session, currentExerciseId?: string): VoiceIntent {
   const t = transcript.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (/(maquina|aparato).*(ocupad)|ocupad[ao]|hay gente/.test(t)) return { type: "busy_machine" };
-  if (/(termine|terminamos|listo por hoy|cerrar|fin del entreno|ya esta)/.test(t) && !/\d/.test(t)) return { type: "finish" };
+  if (/(termine|terminamos|listo por hoy|cerrar|fin del entreno|ya esta)/.test(t) && !/\d|series|serie/.test(t)) return { type: "finish" };
   const entry = parseVoice(transcript, session, currentExerciseId);
   if (entry.sessionExerciseId && entry.reps !== null) return { type: "log", entry };
   return entry.exerciseName || entry.reps !== null || entry.weightKg !== null ? { type: "log", entry } : { type: "unknown" };

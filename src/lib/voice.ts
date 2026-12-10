@@ -84,13 +84,19 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
     ? { id: fallbackExerciseId, name: session.exercises.find((e) => e.id === fallbackExerciseId)?.exercise.name ?? "", score: 0 }
     : null);
 
+  // Lo que no dijo, se completa con lo planeado para ese ejercicio.
+  const planned = session.exercises.find((e) => e.id === target?.id);
+  const assumed: VoiceEntry["assumed"] = [];
+  if (planned && reps === null) { reps = planned.targetReps; assumed.push("reps"); }
+  if (planned && weight === null) { weight = planned.targetWeightKg; assumed.push("weight"); }
+
   const missing: VoiceEntry["missing"] = [];
   if (!target) missing.push("exercise");
   if (reps === null) missing.push("reps");
   if (weight === null) missing.push("weight");
   return {
     transcript, exerciseName: target?.name ?? null, sessionExerciseId: target?.id ?? null,
-    sets: Math.max(1, Math.min(sets, 10)), reps, weightKg: weight, missing,
+    sets: Math.max(1, Math.min(sets, 10)), reps, weightKg: weight, missing, assumed,
   };
 }
 
@@ -105,7 +111,8 @@ export async function logVoiceEntry(entry: VoiceEntry, feel?: Feel): Promise<{ s
     last = await logSet({ sessionExerciseId: entry.sessionExerciseId, reps: entry.reps, weightKg: entry.weightKg, feel });
     saved.push(last.set);
   }
-  return { session: last!.session, message: last!.decision.message, sets: saved };
+  const note = entry.assumed.length ? ` (asumí ${entry.reps} × ${String(entry.weightKg).replace(".", ",")} kg, lo planeado)` : "";
+  return { session: last!.session, message: last!.decision.message + note, sets: saved };
 }
 
 // ---------- Micrófono (solo navegador) ----------
