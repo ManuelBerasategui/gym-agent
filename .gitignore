@@ -7,3 +7,6 @@ dist/
 .vercel/
 supabase/.temp/
 .DS_Store
+
+.vercel
+.env*
