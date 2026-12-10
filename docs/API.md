@@ -39,3 +39,25 @@ import type { Session, SessionExercise, CoachResponse, SessionSummary } from "@/
 `askCoach(req: CoachRequest): Promise<CoachResponse>` en `src/lib/coach.ts`. Hoy responde con reglas locales
 (`source: "rules"`); cuando haya LLM cambia solo esa función, la UI no se toca.
 `logSet` ya llama al coach internamente; la UI normalmente no necesita llamarlo directo.
+
+---
+# Agente proactivo (nuevo) — `src/lib/agent.ts`, `src/lib/plan.ts`, `src/lib/voice.ts`
+
+**Pantalla principal: UNA llamada.** `const boot = await bootAgent()` →
+`{ prefs, brief, session | null, streakDays, weekDone, weekPlanned, doneToday }`.
+- `session === null` → mostrar "No hay rutinas cargadas" + botón → `startSession()` (usa el plan de hoy) o `startSession("push"|"pull"|"legs")`.
+- `brief.headline` = lo que el agente propone hoy sin que pregunten ("¿Qué te parece si hoy probás subir 2,5 kg en Press banca?").
+  `brief.suggestions[]` = una frase por ejercicio. `brief.isRestDay` = día de descanso.
+- Notificación: `showBriefNotification(brief)` (pide permiso al navegador; funciona con la app abierta).
+
+**Calendario / historial:** `getCalendar(año, mes 1-12)` → días con `planned` (qué tocaba) y `done` (qué hizo). `getHistory(días)`.
+
+**Preferencias (el usuario elige qué ve):** `getPrefs()` / `setPrefs({ visible: { calendar:false } })`.
+`prefs.visible` = `{ calendar, timer, coachTips, history, voice }` → la UI oculta lo que esté en `false`.
+`setPrefs({ plan: { mon: "legs" } })` cambia qué toca cada día; `setPrefs({ notifyTime: "19:00" })`.
+
+**Voz (es-AR):** botón micrófono → `listen(text => ...)` (Chrome) → `interpretVoice(text, session, currentExerciseId)` devuelve
+`{type:"log", entry}` | `{type:"busy_machine"}` | `{type:"finish"}` | `{type:"unknown"}`.
+Si `type:"log"` y `entry.missing` está vacío → `logVoiceEntry(entry)` guarda las N series y devuelve `{session, message}`.
+Si falta algo (`missing`: "exercise"|"reps"|"weight") preguntarle al usuario ese dato puntual.
+Entiende "hice cuatro series de ocho con cuarenta kilos de press banca", "press militar 3 por 10 con 12 y medio", "dos coma cinco kilos".

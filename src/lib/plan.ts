@@ -1,0 +1,166 @@
+import { supabase } from "@/lib/supabase";
+import { ensureAuth, loadSession, loadPrevious } from "@/lib/gym";
+import type { DailyBrief, DayKey, ExerciseSuggestion, Session, TemplateKey, UserPrefs } from "@/types/gym";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export const TEMPLATES: Record<TemplateKey, { title: string; exercises: string[] }> = {
+  push: {
+    title: "Pecho, hombro y tríceps",
+    exercises: ["Press banca", "Press inclinado con mancuernas", "Press militar", "Elevaciones laterales", "Tríceps en polea"],
+  },
+  pull: {
+    title: "Espalda y bíceps",
+    exercises: ["Jalón al pecho", "Remo sentado", "Remo con mancuerna", "Pájaros con mancuernas", "Curl de bíceps"],
+  },
+  legs: {
+    title: "Piernas",
+    exercises: ["Sentadilla", "Prensa", "Peso muerto rumano", "Curl femoral", "Elevación de gemelos"],
+  },
+};
+
+const DAYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const todayKey = (): DayKey => {
+  // día de la semana en hora Argentina
+  const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" }));
+  return DAYS[d.getDay()];
+};
+const kg = (n: number) => String(n).replace(".", ",");
+const step = (w: number) => (w >= 20 ? 2.5 : w >= 8 ? 1 : 0.5);
+
+// ---------- Preferencias ----------
+
+const toPrefs = (r: any): UserPrefs => ({
+  visible: r.visible,
+  plan: r.plan,
+  notificationsEnabled: r.notifications_enabled,
+  notifyTime: r.notify_time,
+});
+
+/** Devuelve las preferencias del usuario (las crea con valores por defecto la 1ª vez). */
+export async function getPrefs(): Promise<UserPrefs> {
+  const uid = await ensureAuth();
+  const { data } = await supabase.from("user_prefs").select("*").eq("user_id", uid).maybeSingle();
+  if (data) return toPrefs(data);
+  const { data: created, error } = await supabase.from("user_prefs").insert({ user_id: uid }).select().single();
+  if (error || !created) throw new Error(error?.message ?? "No se pudieron crear las preferencias");
+  return toPrefs(created);
+}
+
+/** Cambia preferencias. Ej: setPrefs({ visible: { calendar: false } }) oculta el calendario. */
+export async function setPrefs(patch: {
+  visible?: Partial<UserPrefs["visible"]>;
+  plan?: Partial<UserPrefs["plan"]>;
+  notificationsEnabled?: boolean;
+  notifyTime?: string;
+}): Promise<UserPrefs> {
+  const current = await getPrefs();
+  const next = {
+    visible: { ...current.visible, ...(patch.visible ?? {}) },
+    plan: { ...current.plan, ...(patch.plan ?? {}) },
+    notifications_enabled: patch.notificationsEnabled ?? current.notificationsEnabled,
+    notify_time: patch.notifyTime ?? current.notifyTime,
+    updated_at: new Date().toISOString(),
+  };
+  const { data, error } = await supabase.from("user_prefs").update(next).eq("user_id", (await ensureAuth())).select().single();
+  if (error || !data) throw new Error(error?.message ?? "No se pudieron guardar las preferencias");
+  return toPrefs(data);
+}
+
+// ---------- Brief diario proactivo ----------
+
+/** Lo que el agente propone hoy, sin que el usuario pregunte. Directo, en voseo. */
+export async function getDailyBrief(templateOverride?: TemplateKey): Promise<DailyBrief> {
+  const prefs = await getPrefs();
+  const key = templateOverride ?? prefs.plan[todayKey()] ?? null;
+  const date = new Date().toISOString().slice(0, 10);
+  if (!key) {
+    return {
+      date, templateKey: null, isRestDay: true, title: "Descanso",
+      notificationTitle: "Hoy descansás",
+      notificationBody: "Hoy no toca entrenar. Mañana seguimos.",
+      headline: "Hoy descansás. Recuperar también es entrenar.",
+      suggestions: [],
+    };
+  }
+  const tpl = TEMPLATES[key];
+  const { data: exs } = await supabase.from("exercises").select("*").in("name", tpl.exercises);
+  const history = await loadPrevious("");
+  const suggestions: ExerciseSuggestion[] = tpl.exercises
+    .map((name) => (exs ?? []).find((e: any) => e.name === name))
+    .filter(Boolean)
+    .map((e: any): ExerciseSuggestion => {
+      const prev = history.get(e.id);
+      if (!prev) {
+        const w = Number(e.default_weight_kg);
+        return { exerciseName: e.name, lastWeightKg: null, suggestedWeightKg: w,
+          text: `${e.name}: primera vez, arrancá con ${kg(w)} kg.` };
+      }
+      const canRise = prev.reps >= e.default_reps;
+      const w = canRise ? prev.weightKg + step(prev.weightKg) : prev.weightKg;
+      return {
+        exerciseName: e.name, lastWeightKg: prev.weightKg, suggestedWeightKg: w,
+        text: canRise
+          ? `${e.name}: ¿probás subir ${kg(step(prev.weightKg))} kg? Pasás de ${kg(prev.weightKg)} a ${kg(w)}.`
+          : `${e.name}: repetí ${kg(prev.weightKg)} kg hasta llegar a ${e.default_reps} repes.`,
+      };
+    });
+  const rise = suggestions.find((s) => s.lastWeightKg !== null && s.suggestedWeightKg > s.lastWeightKg);
+  const headline = rise
+    ? `¿Qué te parece si hoy probás subir ${kg(rise.suggestedWeightKg - (rise.lastWeightKg ?? 0))} kg en ${rise.exerciseName}?`
+    : `Hoy toca ${tpl.title.toLowerCase()}. Arrancá cuando quieras.`;
+  return {
+    date, templateKey: key, isRestDay: false, title: tpl.title,
+    notificationTitle: `Hoy toca ${tpl.title.toLowerCase()}`,
+    notificationBody: headline, headline, suggestions,
+  };
+}
+
+/** Muestra la notificación del navegador (si hay permiso). Devuelve true si se mostró. */
+export async function showBriefNotification(brief: DailyBrief): Promise<boolean> {
+  if (typeof window === "undefined" || !("Notification" in window)) return false;
+  if (Notification.permission === "default") await Notification.requestPermission();
+  if (Notification.permission !== "granted") return false;
+  new Notification(brief.notificationTitle, { body: brief.notificationBody });
+  return true;
+}
+
+// ---------- Rutinas ----------
+
+/** Devuelve la sesión activa de hoy o null si no hay ninguna cargada (estado "no hay rutinas cargadas"). */
+export async function findTodaySession(): Promise<Session | null> {
+  const uid = await ensureAuth();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  const { data } = await supabase.from("sessions").select("id").eq("user_id", uid).eq("status", "active")
+    .eq("session_date", today).order("started_at", { ascending: false }).limit(1).maybeSingle();
+  return data ? loadSession(data.id) : null;
+}
+
+/** "Cargar rutina": crea la sesión de hoy desde una plantilla, con los pesos que propone el agente. */
+export async function startSession(templateKey?: TemplateKey): Promise<Session> {
+  const uid = await ensureAuth();
+  const existing = await findTodaySession();
+  if (existing) return existing;
+  const brief = await getDailyBrief(templateKey);
+  const key = brief.templateKey ?? templateKey ?? "push";
+  const tpl = TEMPLATES[key];
+  const { data: exs, error } = await supabase.from("exercises").select("*").in("name", tpl.exercises);
+  if (error || !exs?.length) throw new Error(error?.message ?? "No hay ejercicios para esa rutina");
+  const { data: s, error: sErr } = await supabase.from("sessions").insert({ user_id: uid, title: tpl.title }).select().single();
+  if (sErr || !s) throw new Error(sErr?.message ?? "No se pudo crear la sesión");
+  const rows = tpl.exercises
+    .map((name, i) => {
+      const e: any = exs.find((x: any) => x.name === name);
+      if (!e) return null;
+      const sug = brief.suggestions.find((x) => x.exerciseName === name);
+      return {
+        session_id: s.id, user_id: uid, exercise_id: e.id, position: i + 1,
+        target_sets: e.default_sets, target_reps: e.default_reps,
+        target_weight_kg: sug?.suggestedWeightKg ?? Number(e.default_weight_kg), rest_seconds: e.rest_seconds,
+      };
+    })
+    .filter(Boolean);
+  const { error: iErr } = await supabase.from("session_exercises").insert(rows as any[]);
+  if (iErr) throw new Error(iErr.message);
+  return loadSession(s.id);
+}

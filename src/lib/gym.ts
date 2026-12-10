@@ -17,12 +17,19 @@ import type {
 // ---------- Auth ----------
 
 /** Garantiza un usuario (anónimo) con sesión. Se llama solo desde las demás funciones. */
-export async function ensureAuth(): Promise<string> {
-  const { data } = await supabase.auth.getSession();
-  if (data.session) return data.session.user.id;
-  const { data: created, error } = await supabase.auth.signInAnonymously();
-  if (error || !created.user) throw new Error(`Auth anónima falló: ${error?.message ?? "sin usuario"}`);
-  return created.user.id;
+let authInFlight: Promise<string> | null = null;
+export function ensureAuth(): Promise<string> {
+  // Una sola resolución aunque se llame en paralelo (si no, se crean varios usuarios anónimos).
+  if (!authInFlight) {
+    authInFlight = (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (data.session) return data.session.user.id;
+      const { data: created, error } = await supabase.auth.signInAnonymously();
+      if (error || !created.user) throw new Error(`Auth anónima falló: ${error?.message ?? "sin usuario"}`);
+      return created.user.id;
+    })().catch((e) => { authInFlight = null; throw e; });
+  }
+  return authInFlight;
 }
 
 // ---------- Mapeos fila -> tipo ----------
@@ -65,7 +72,7 @@ const toSessionExercise = (r: any, previous: SessionExercise["previous"]): Sessi
 const SESSION_SELECT = "*, session_exercises(*, exercise:exercises(*), sets(*))";
 
 /** Última serie de cada ejercicio en OTRAS sesiones (para "la última: 40 kg × 8"). */
-async function loadPrevious(sessionId: string): Promise<Map<string, { weightKg: number; reps: number }>> {
+export async function loadPrevious(sessionId: string): Promise<Map<string, { weightKg: number; reps: number }>> {
   const { data, error } = await supabase
     .from("sets")
     .select("reps, weight_kg, created_at, session_exercises!inner(exercise_id, session_id)")
@@ -81,7 +88,7 @@ async function loadPrevious(sessionId: string): Promise<Map<string, { weightKg: 
   return map;
 }
 
-async function loadSession(sessionId: string): Promise<Session> {
+export async function loadSession(sessionId: string): Promise<Session> {
   const [{ data, error }, previous] = await Promise.all([
     supabase.from("sessions").select(SESSION_SELECT).eq("id", sessionId).single(),
     loadPrevious(sessionId),

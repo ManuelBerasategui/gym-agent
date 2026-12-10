@@ -117,3 +117,81 @@ export type CoachResponse = {
   swapTo?: { exerciseId: string; name: string };
   source: "rules" | "llm";
 };
+
+// ---------- Agente proactivo, plan, voz y preferencias ----------
+
+export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+export type TemplateKey = "push" | "pull" | "legs";
+
+export type UserPrefs = {
+  /** Qué secciones quiere ver. La UI muestra/oculta según esto. */
+  visible: { calendar: boolean; timer: boolean; coachTips: boolean; history: boolean; voice: boolean; [k: string]: boolean };
+  plan: Record<DayKey, TemplateKey | null>; // qué toca cada día (null = descanso)
+  notificationsEnabled: boolean;
+  notifyTime: string; // "18:00"
+};
+
+export type ExerciseSuggestion = {
+  exerciseName: string;
+  lastWeightKg: number | null;
+  suggestedWeightKg: number;
+  text: string; // frase directa, voseo
+};
+
+/** Lo que el agente propone hoy sin que el usuario pregunte. */
+export type DailyBrief = {
+  date: string;
+  templateKey: TemplateKey | null;
+  isRestDay: boolean;
+  title: string; // "Pecho, hombro y tríceps"
+  notificationTitle: string; // para la notificación
+  notificationBody: string;
+  headline: string; // sugerencia principal ("¿Y si hoy subís 2,5 kg en Press banca?")
+  suggestions: ExerciseSuggestion[];
+};
+
+export type VoiceEntry = {
+  transcript: string;
+  exerciseName: string | null; // ejercicio reconocido
+  sessionExerciseId: string | null;
+  sets: number;
+  reps: number | null;
+  weightKg: number | null;
+  /** Lo que falta para poder guardar (la UI puede preguntar). */
+  missing: ("exercise" | "reps" | "weight")[];
+};
+
+// ---------- Historial, calendario y arranque del agente ----------
+
+export type HistoryDay = {
+  date: string; // YYYY-MM-DD
+  title: string;
+  sets: number;
+  volumeKg: number;
+  finished: boolean;
+};
+
+export type CalendarDay = {
+  date: string;
+  planned: TemplateKey | null; // qué tocaba según el plan
+  plannedTitle: string | null;
+  done: HistoryDay | null; // lo que hizo (null si no entrenó)
+  isToday: boolean;
+};
+
+export type VoiceIntent =
+  | { type: "log"; entry: VoiceEntry }
+  | { type: "busy_machine" }
+  | { type: "finish" }
+  | { type: "unknown" };
+
+/** Todo lo que necesita la pantalla principal, en una sola llamada. */
+export type AgentBoot = {
+  prefs: UserPrefs;
+  brief: DailyBrief;
+  session: Session | null; // null => "No hay rutinas cargadas" + botón cargar
+  streakDays: number;
+  weekDone: number;
+  weekPlanned: number;
+  doneToday: boolean;
+};
