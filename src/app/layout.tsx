@@ -13,14 +13,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Gym Agent - tu asistente de entrenamiento",
-  description: "Un agente que te acompaña en el gimnasio: rutina, series, descansos y progreso.",
+  title: "Gym Agent — Tu compañero de entrenamiento",
+  description: "Tu rutina, tus series y tus descansos en un solo lugar. Entrená a tu ritmo con un coach que te acompaña.",
+  icons: { icon: "/icon.svg" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="es-AR"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
