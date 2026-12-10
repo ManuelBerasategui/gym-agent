@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
 import { getPrefs, TEMPLATES } from "@/lib/plan";
+import { estimateMeal } from "@/lib/food";
 import type { DayKey } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -11,6 +12,7 @@ export const demoRequested = () => typeof window !== "undefined" && new URLSearc
 /** Abriendo la app con ?demo=1: carga 4 semanas de entrenamientos DE EJEMPLO solo para este usuario. */
 export async function loadDemoHistory(): Promise<void> {
   const uid = await ensureAuth();
+  await loadDemoMeals(uid);
   const prefs = await getPrefs();
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
   const { data: past, error: pastError } = await supabase.from("sessions").select("id").eq("user_id", uid).lt("session_date", today).limit(1);
@@ -43,4 +45,25 @@ export async function loadDemoHistory(): Promise<void> {
     const { error: e } = await supabase.from(table).insert(rows);
     if (e) { await supabase.from("sessions").delete().in("id", sessions.map((s) => s.id)); throw new Error(e.message); }
   }
+}
+
+const DEMO_MEALS = [
+  ["cafe con leche y 2 tostadas", "milanesa con pure", "pollo con ensalada"], ["yogur y banana", "fideos con carne", "2 empanadas"],
+  ["avena con leche", "pollo con arroz", "tortilla de papa y ensalada"], ["cafe con leche y 2 medialunas", "guiso de lentejas", "pescado con pure"],
+  ["2 huevos y 2 tostadas", "asado y ensalada", "tarta de verdura"], ["yogur y manzana", "ravioles", "bife con ensalada"],
+  ["cafe con leche y 2 tostadas", "arroz con atun", "3 porciones de pizza"],
+];
+/** Una semana de comidas DE EJEMPLO, solo para este usuario y si no tiene comidas anteriores. */
+async function loadDemoMeals(uid: string): Promise<void> {
+  const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  const { data: past, error } = await supabase.from("food_meals").select("id").eq("user_id", uid).lt("food_date", ymd(new Date())).limit(1);
+  if (error) throw new Error(error.message);
+  if (past?.length) return;
+  const rows = DEMO_MEALS.flatMap((meals, i) => meals.map((text, m) => {
+    const at = new Date(Date.now() - (i + 1) * 86400000), date = ymd(at), d = estimateMeal(text);
+    return { user_id: uid, food_date: date, created_at: new Date(`${date}T${["08", "13", "21"][m]}:00:00-03:00`).toISOString(), name: d.name, items: d.items,
+      calories_kcal: d.nutrients.caloriesKcal, protein_g: d.nutrients.proteinG, carbohydrates_g: d.nutrients.carbohydratesG, fat_g: d.nutrients.fatG };
+  }));
+  const { error: e } = await supabase.from("food_meals").insert(rows);
+  if (e) throw new Error(e.message);
 }

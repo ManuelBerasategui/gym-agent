@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import styles from "./FoodTracker.module.css";
 
-import type { FoodDiaryEntry, FoodMealDraft, FoodNutrients } from "@/types/food";
+import type { FoodDiaryEntry, FoodHistoryDay, FoodMealDraft, FoodNutrients } from "@/types/food";
 
 type FoodTrackerProps = {
   entries: FoodDiaryEntry[];
+  history?: FoodHistoryDay[];
   loading?: boolean;
   saving?: boolean;
   error?: string;
@@ -30,7 +31,7 @@ function mealTime(value: string) {
   return new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
-export default function FoodTracker({ entries, loading = false, saving = false, error, onAnalyze, onSave, onDelete }: FoodTrackerProps) {
+export default function FoodTracker({ entries, history = [], loading = false, saving = false, error, onAnalyze, onSave, onDelete }: FoodTrackerProps) {
   const cameraInput = useRef<HTMLInputElement>(null);
   const galleryInput = useRef<HTMLInputElement>(null);
   const [description, setDescription] = useState("");
@@ -134,5 +135,12 @@ export default function FoodTracker({ entries, loading = false, saving = false, 
         </div>
       </article>)}</div> : <div className={styles.empty}><span aria-hidden="true">◌</span><strong>Todavía no anotaste comidas.</strong><p>Escribí qué comiste y empezamos a llevar la cuenta.</p></div>}
     </section>
+    {history.length > 0 && <section className={styles.diary}>
+      <div className={styles.diaryTitle}><div><p className={styles.kicker}>HISTORIAL</p><h2>Días anteriores</h2></div></div>
+      <div className={styles.entries}>{history.map((day) => <article className={styles.historyDay} key={day.date}>
+        <div><strong>{new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${day.date}T12:00:00-03:00`))}</strong><b>{displayNumber(day.caloriesKcal)} kcal</b></div>
+        <p>{day.meals.join(" · ")}</p><small>{displayMacro(day.proteinG)} g prot. · {displayMacro(day.carbohydratesG)} g carbos · {displayMacro(day.fatG)} g grasas</small>
+      </article>)}</div>
+    </section>}
   </section>;
 }

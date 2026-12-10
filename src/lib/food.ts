@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
 import { wordsToDigits } from "@/lib/voice";
-import type { FoodDiaryEntry, FoodItem, FoodMealDraft, FoodNutrients } from "@/types/food";
+import type { FoodDiaryEntry, FoodHistoryDay, FoodItem, FoodMealDraft, FoodNutrients } from "@/types/food";
 
 // Valores aproximados por porción: [nombre, unidad, gramos, kcal, proteínas, carbos, grasas, alias sin tildes]
 type Row = [string, string, number, number, number, number, number, string[]];
@@ -95,6 +95,22 @@ export async function getFoodDiary(date = today()): Promise<FoodDiaryEntry[]> {
     return { id: r.id, name: r.name, items: r.items, createdAt: r.created_at, photoUrl: photo,
       nutrients: { caloriesKcal: Number(r.calories_kcal), proteinG: Number(r.protein_g), carbohydratesG: Number(r.carbohydrates_g), fatG: Number(r.fat_g) } };
   }));
+}
+
+/** Totales por día de los días anteriores a hoy, del más nuevo al más viejo. */
+export async function getFoodHistory(days = 14): Promise<FoodHistoryDay[]> {
+  const uid = await ensureAuth();
+  const since = new Date(Date.now() - days * 86400000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  const { data, error } = await supabase.from("food_meals").select("food_date, name, calories_kcal, protein_g, carbohydrates_g, fat_g")
+    .eq("user_id", uid).gte("food_date", since).lt("food_date", today()).order("food_date", { ascending: false }).order("created_at");
+  if (error) throw new Error("No pudimos cargar tus comidas anteriores.");
+  const byDay = new Map<string, FoodHistoryDay>();
+  for (const r of (data ?? []) as any[]) {
+    const d = byDay.get(r.food_date) ?? { date: r.food_date, meals: [], caloriesKcal: 0, proteinG: 0, carbohydratesG: 0, fatG: 0 };
+    d.meals.push(r.name); d.caloriesKcal += Number(r.calories_kcal); d.proteinG += Number(r.protein_g); d.carbohydratesG += Number(r.carbohydrates_g); d.fatG += Number(r.fat_g);
+    byDay.set(r.food_date, d);
+  }
+  return [...byDay.values()];
 }
 
 export async function saveFoodMeal(photo: File | null, draft: FoodMealDraft): Promise<void> {
