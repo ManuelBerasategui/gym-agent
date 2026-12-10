@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
-import { loadSession, swapExercise, finishSession } from "@/lib/gym";
+import { ensureAuth, loadSession, swapExercise, finishSession } from "@/lib/gym";
+import { createRoutine, findTodaySession, TEMPLATES } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, Session, VoiceEntry } from "@/types/gym";
@@ -21,6 +22,7 @@ export function openingMessages(boot: AgentBoot): ChatMessage[] {
 
 function nextQuestion(e: VoiceEntry): { asking: ChatState["asking"]; text: string } | null {
   if (e.missing.includes("exercise")) return { asking: "exercise", text: "¿Qué ejercicio hiciste?" };
+  if (e.missing.includes("weight") && e.missing.includes("reps")) return { asking: "weight", text: `¡Bien ahí! ¿Con cuánto peso y cuántas repeticiones hiciste ${e.exerciseName}?` };
   if (e.missing.includes("weight")) return { asking: "weight", text: `¿Cuánto peso usaste en ${e.exerciseName}? (en kg)` };
   if (e.missing.includes("reps")) return { asking: "reps", text: `¿Cuántas repeticiones hiciste en ${e.exerciseName}?` };
   return null;
@@ -47,10 +49,17 @@ export type ChatResult = { reply: string; state: ChatState; session: Session | n
 export async function chatTurn(userText: string, state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   const { session, brief } = ctx;
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (!session) return { reply: "Primero cargá la rutina de hoy y arrancamos.", state: EMPTY_CHAT, session };
+  const isAnswer = /\d/.test(wordsToDigits(userText)) || /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t) || state.asking === "exercise";
+  const isNewTopic = /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);
+
+  if (!state.pending || !isAnswer || isNewTopic) {
+    const general = await generalReply(t, session);
+    if (general) return general;
+  }
+  if (!session) return { reply: "Todavía no tenés rutina para hoy. Decime qué querés entrenar (pecho, espalda, piernas o cuerpo completo) y te la armo.", state: EMPTY_CHAT, session };
 
   // 1) Estoy esperando un dato del usuario
-  if (state.pending && state.asking) {
+  if (state.pending && state.asking && !isNewTopic) {
     const entry: VoiceEntry = { ...state.pending, missing: [...state.pending.missing] };
     const planned = session.exercises.find((e) => e.id === entry.sessionExerciseId);
     const wantsPlanned = /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t);
@@ -60,7 +69,15 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
       if (!m) return { reply: "No encontré ese ejercicio en tu rutina de hoy. Decime el nombre, por ejemplo \"press banca\".", state, session };
       entry.sessionExerciseId = m.id; entry.exerciseName = m.name; entry.missing = entry.missing.filter((x) => x !== "exercise");
     } else if (state.asking === "weight") {
-      const w = wantsPlanned && planned ? planned.targetWeightKg : n ? +n[0] : null;
+      const d = wordsToDigits(userText);
+      const nums = (d.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+      const mk = d.match(/(\d+(?:\.\d+)?)\s*(?:kilos?|kgs?)/), mr = d.match(/(\d+)\s*(?:repeticiones|repes|reps?)/);
+      if (entry.missing.includes("reps") && (nums.length >= 2 || mr || wantsPlanned)) {
+        const reps = wantsPlanned && planned ? planned.targetReps : mr ? +mr[1] : mk ? nums.find((x) => x !== +mk[1]) ?? nums[1] : nums[1];
+        entry.reps = Math.round(reps); entry.missing = entry.missing.filter((x) => x !== "reps");
+      }
+      if (mr && !mk && nums.length === 1) return finishEntry(entry, session);
+      const w = wantsPlanned && planned ? planned.targetWeightKg : mk ? +mk[1] : mr ? nums.find((x) => x !== +mr[1]) ?? nums[0] : n ? +n[0] : null;
       if (w === null) return { reply: "Decime solo el número, en kilos. Ej: 40.", state, session };
       entry.weightKg = w; entry.missing = entry.missing.filter((x) => x !== "weight");
     } else {
@@ -86,6 +103,19 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
     return { reply: sug ? sug.text : `Para ${cur?.exercise.name ?? "ese ejercicio"} probá ${kg(cur?.targetWeightKg ?? 0)} kg.`, state: EMPTY_CHAT, session };
   }
 
+  // Nombró un ejercicio del catálogo que no está en la rutina de hoy: se agrega, no se lo confunde con otro.
+  if (/(hice|termine|series?|repeticiones|kilos?)/.test(t) && (matchExercise(userText, session)?.score ?? 0) < 6) {
+    const { data: cat } = await supabase.from("exercises").select("*");
+    const m = matchExercise(userText, { ...session, exercises: (cat ?? []).map((e) => ({ id: e.id, exercise: { name: e.name } })) } as unknown as Session);
+    const ex = (cat ?? []).find((e) => e.id === m?.id);
+    if (m && ex && m.score >= 6) {
+      const { error } = await supabase.from("session_exercises").insert({ session_id: session.id, user_id: await ensureAuth(), exercise_id: ex.id,
+        position: session.exercises.length + 1, target_sets: ex.default_sets, target_reps: ex.default_reps, target_weight_kg: ex.default_weight_kg, rest_seconds: ex.rest_seconds });
+      if (error) throw new Error(error.message);
+      return chatTurn(userText, EMPTY_CHAT, { ...ctx, session: await loadSession(session.id) });
+    }
+  }
+
   const intent = interpretVoice(userText, session, ctx.currentExerciseId);
   if (intent.type === "busy_machine") {
     const cur = session.exercises.find((e) => e.id === ctx.currentExerciseId) ?? session.exercises.find((e) => e.sets.length < e.targetSets);
@@ -108,4 +138,43 @@ async function finishEntry(entry: VoiceEntry, session: Session): Promise<ChatRes
   const r = await logVoiceEntry(entry);
   const plural = entry.sets > 1 ? `${entry.sets} series` : "1 serie";
   return { reply: `Anotado: ${plural} de ${entry.exerciseName}, ${entry.reps} × ${kg(entry.weightKg!)} kg. ${r.message}`, state: EMPTY_CHAT, session: r.session };
+}
+
+const FULL_BODY = { title: "Cuerpo completo", exercises: ["Prensa", "Press de pecho en máquina", "Jalón al pecho", "Press de hombros en máquina", "Curl femoral"] };
+
+/** Respaldo sin LLM: rutinas y preguntas típicas. null = no es un pedido general. */
+async function generalReply(t: string, session: Session | null): Promise<ChatResult | null> {
+  const say = (reply: string, s = session): ChatResult => ({ reply, state: EMPTY_CHAT, session: s });
+  if (/(dolor|me duele|lesion|mareo|mareado)/.test(t)) return say("Pará ahí. No fuerces ese movimiento; si el dolor es fuerte o sigue, consultá a un profesional. Si querés, armamos otra cosa para hoy.");
+  if (/(cuantos dias|cuantas veces)/.test(t)) return say("Si recién arrancás, 3 días por semana rinden muchísimo: un día entrenás, otro descansás. Cuando te sientas cómodo, pasamos a 4.");
+  if (/^(hola|buenas|buen dia|que tal|que onda)\b/.test(t) && t.length < 25) return say("¡Buenas! ¿Qué entrenamos hoy? Te armo una rutina o registramos lo que ya hiciste.");
+  const isLog = /(hice|termine|\d+\s*(series|x|por|kilos|kg|rep))/.test(t);
+  const wants = /(rutina|arma|crea|quiero entrenar|entrenar|empezar|principiante|toca hacer|hagamos|hoy quiero)/.test(t);
+  const bare = /^(pecho|hombros?|triceps|espalda|biceps|piernas?|cuerpo completo|full body|todo)[.! ]*$/.test(t);
+  if (!isLog && !/que toca|rutina de hoy/.test(t) && (wants || bare)) {
+    const tpl = /(piern|gluteo|cuadriceps)/.test(t) ? TEMPLATES.legs : /(espalda|biceps)/.test(t) ? TEMPLATES.pull : /(pecho|hombro|triceps)/.test(t) ? TEMPLATES.push
+      : /(cuerpo completo|full|todo|principiante|empezar|primera|simple)/.test(t) ? FULL_BODY : null;
+    if (!tpl) return say("Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?");
+    const s = await createRoutine(tpl.title, tpl.exercises);
+    const first = s.exercises.find((e) => e.sets.length < e.targetSets);
+    return say(`Listo, te armé ${tpl.title.toLowerCase()}: ${tpl.exercises.join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
+  }
+  return null;
+}
+
+/**
+ * Entrada principal del chat. Usa el coach con LLM (Edge Function `coach`); si no está disponible, responde con reglas.
+ * `messages` incluye el último mensaje del usuario.
+ */
+export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx: ChatContext): Promise<ChatResult> {
+  await ensureAuth();
+  const { data, error } = await supabase.functions.invoke("coach", { body: { messages } });
+  if (!error && data?.reply) {
+    const session = data.finished ? null : data.changed ? await findTodaySession() : ctx.session;
+    return { reply: data.reply, state: EMPTY_CHAT, session, finished: data.finished };
+  }
+  // Si el LLM llegó a guardar algo antes de fallar, no repetimos la acción con las reglas.
+  const detail = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null);
+  if (detail?.changed) return { reply: "Guardé el cambio, pero se me cortó la respuesta. ¿Seguimos?", state: EMPTY_CHAT, session: await findTodaySession() };
+  return chatTurn(messages[messages.length - 1].text, state, ctx);
 }

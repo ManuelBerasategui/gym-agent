@@ -123,7 +123,16 @@ export type CoachResponse = {
 export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type TemplateKey = "push" | "pull" | "legs";
 
+/** Encuesta inicial. */
+export type UserProfile = {
+  goal: "strength" | "hypertrophy" | "endurance" | null;
+  daysPerWeek: number | null;
+  heightCm: number | null;
+  weightKg: number | null;
+};
+
 export type UserPrefs = {
+  profile: UserProfile;
   /** Qué secciones quiere ver. La UI muestra/oculta según esto. */
   visible: { calendar: boolean; timer: boolean; coachTips: boolean; history: boolean; voice: boolean; [k: string]: boolean };
   plan: Record<DayKey, TemplateKey | null>; // qué toca cada día (null = descanso)

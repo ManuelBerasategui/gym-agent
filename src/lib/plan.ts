@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, loadPrevious } from "@/lib/gym";
-import type { DailyBrief, DayKey, ExerciseSuggestion, Session, TemplateKey, UserPrefs } from "@/types/gym";
+import type { DailyBrief, DayKey, ExerciseSuggestion, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -35,6 +35,12 @@ const toPrefs = (r: any): UserPrefs => ({
   plan: r.plan,
   notificationsEnabled: r.notifications_enabled,
   notifyTime: r.notify_time,
+  profile: {
+    goal: r.goal ?? null,
+    daysPerWeek: r.days_per_week ?? null,
+    heightCm: r.height_cm === null || r.height_cm === undefined ? null : Number(r.height_cm),
+    weightKg: r.weight_kg === null || r.weight_kg === undefined ? null : Number(r.weight_kg),
+  },
 });
 
 /** Devuelve las preferencias del usuario (las crea con valores por defecto la 1ª vez). */
@@ -65,6 +71,41 @@ export async function setPrefs(patch: {
   const { data, error } = await supabase.from("user_prefs").update(next).eq("user_id", (await ensureAuth())).select().single();
   if (error || !data) throw new Error(error?.message ?? "No se pudieron guardar las preferencias");
   return toPrefs(data);
+}
+
+/** Guarda la encuesta inicial (objetivo, días, altura, peso). Se lee en getPrefs().profile / boot.prefs.profile. */
+export async function saveProfile(p: Partial<UserProfile>): Promise<UserPrefs> {
+  await getPrefs();
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (p.goal !== undefined) patch.goal = p.goal;
+  if (p.daysPerWeek !== undefined) patch.days_per_week = p.daysPerWeek;
+  if (p.heightCm !== undefined) patch.height_cm = p.heightCm;
+  if (p.weightKg !== undefined) patch.weight_kg = p.weightKg;
+  const { data, error } = await supabase.from("user_prefs").update(patch).eq("user_id", await ensureAuth()).select().single();
+  if (error || !data) throw new Error(error?.message ?? "No se pudo guardar el perfil");
+  return toPrefs(data);
+}
+
+/** Arma la rutina de hoy con ejercicios del catálogo. Conserva los que ya tienen series. */
+export async function createRoutine(title: string, names: string[]): Promise<Session> {
+  const uid = await ensureAuth();
+  let s = await findTodaySession();
+  const { data: exs, error } = await supabase.from("exercises").select("*").in("name", names);
+  if (error || !exs?.length) throw new Error(error?.message ?? "No encontré esos ejercicios");
+  if (!s) {
+    const { data, error: e } = await supabase.from("sessions").insert({ user_id: uid, title }).select("id").single();
+    if (e || !data) throw new Error(e?.message ?? "No se pudo crear la rutina");
+    s = await loadSession(data.id);
+  } else await supabase.from("sessions").update({ title }).eq("id", s.id);
+  const kept = s.exercises.filter((e) => e.sets.length);
+  const drop = s.exercises.filter((e) => !e.sets.length).map((e) => e.id);
+  const history = await loadPrevious(s.id);
+  const rows = names.map((n) => exs.find((e: any) => e.name === n)).filter((e: any) => e && !kept.some((k) => k.exercise.id === e.id))
+    .map((e: any, i) => ({ session_id: s!.id, user_id: uid, exercise_id: e.id, position: kept.length + i + 1, target_sets: e.default_sets,
+      target_reps: e.default_reps, target_weight_kg: history.get(e.id)?.weightKg ?? Number(e.default_weight_kg), rest_seconds: e.rest_seconds }));
+  if (rows.length) { const { error: e } = await supabase.from("session_exercises").insert(rows); if (e) throw new Error(e.message); }
+  if (drop.length) await supabase.from("session_exercises").delete().in("id", drop);
+  return loadSession(s.id);
 }
 
 // ---------- Brief diario proactivo ----------
@@ -108,7 +149,7 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   const rise = suggestions.find((s) => s.lastWeightKg !== null && s.suggestedWeightKg > s.lastWeightKg);
   const headline = rise
     ? `¿Qué te parece si hoy probás subir ${kg(rise.suggestedWeightKg - (rise.lastWeightKg ?? 0))} kg en ${rise.exerciseName}?`
-    : `Hoy toca ${tpl.title.toLowerCase()}. Arrancá cuando quieras.`;
+    : "Arrancá cuando quieras y contame cómo te va.";
   return {
     date, templateKey: key, isRestDay: false, title: tpl.title,
     notificationTitle: `Hoy toca ${tpl.title.toLowerCase()}`,

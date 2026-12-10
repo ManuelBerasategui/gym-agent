@@ -42,7 +42,7 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
     };
   }
   return {
-    message: `Bien. Mantenemos ${weight} kg, quedan ${left} series.`,
+    message: `Bien. Mantenemos ${weight} kg, ${left === 1 ? "queda 1 serie" : `quedan ${left} series`}.`,
     next: { weightKg: weight, reps: current.targetReps, restSeconds: current.restSeconds },
     source: "rules",
   };
