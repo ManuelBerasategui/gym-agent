@@ -33,8 +33,8 @@ const VISIBLE_OPTIONS: { key: keyof UserPrefs["visible"]; label: string; descrip
 const INITIAL_SURVEY: Survey = { goal: null, daysPerWeek: null, heightCm: "", weightKg: "" };
 const EMPTY_EXERCISES: Session["exercises"] = [];
 
-function dayLabel(date?: string) {
-  const value = date ? new Date(`${date}T12:00:00`) : new Date();
+function dayLabel(date: string) {
+  const value = new Date(`${date}T12:00:00`);
   return new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Argentina/Buenos_Aires" }).format(value);
 }
 function weightLabel(value: number) {
@@ -79,10 +79,7 @@ export default function Home() {
   const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarMode, setCalendarMode] = useState<"list" | "month">("list");
-  const [calendarMonth, setCalendarMonth] = useState(() => {
-    const now = new Date();
-    return { year: now.getFullYear(), month: now.getMonth() + 1 };
-  });
+  const [calendarMonth, setCalendarMonth] = useState({ year: 2000, month: 1 });
   const [history, setHistory] = useState<HistoryDay[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(false);
@@ -96,6 +93,8 @@ export default function Home() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      const now = new Date();
+      setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() + 1 });
       try {
         const saved = window.localStorage.getItem("gym-agent-onboarding-v1");
         if (saved) {
@@ -367,7 +366,7 @@ export default function Home() {
 
   const prefs = boot?.prefs;
   const date = boot?.brief.date;
-  const activeDateLabel = dayLabel(date);
+  const activeDateLabel = date ? dayLabel(date) : "Hoy";
   const monthDate = new Date(calendarMonth.year, calendarMonth.month - 1, 15);
   const monthLabel = new Intl.DateTimeFormat("es-AR", { month: "long", year: "numeric" }).format(monthDate);
   const firstWeekday = (new Date(calendarMonth.year, calendarMonth.month - 1, 1).getDay() + 6) % 7;
