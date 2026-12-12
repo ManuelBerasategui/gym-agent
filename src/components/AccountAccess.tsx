@@ -1,0 +1,118 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import styles from "./AccountAccess.module.css";
+
+const PENDING_LINK_KEY = "gym-agent-account-link-pending-v1";
+
+type AuthUser = {
+  email?: string;
+  is_anonymous?: boolean;
+  email_confirmed_at?: string;
+};
+
+/** Crea una cuenta vinculando el usuario anónimo actual, para conservar su historial. */
+export default function AccountAccess() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [ready, setReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<"account" | "sign-in" | "new-password">("account");
+  const [pendingLink, setPendingLink] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      setUser(data.user as AuthUser | null);
+      setPendingLink(window.localStorage.getItem(PENDING_LINK_KEY) === "1");
+      if (window.location.hash.includes("type=recovery") || new URLSearchParams(window.location.search).get("type") === "recovery") setMode("new-password");
+      setReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "PASSWORD_RECOVERY") setMode("new-password");
+      setUser(session?.user as AuthUser | null);
+      setReady(true);
+    });
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, []);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (mode === "new-password") {
+        const { error: passwordError } = await supabase.auth.updateUser({ password });
+        if (passwordError) throw passwordError;
+        setPassword(""); setMode("account"); setNotice("Contraseña actualizada. Ya podés seguir usando la app.");
+      } else if (pendingLink && user && !user.is_anonymous && user.email_confirmed_at) {
+        const { error: passwordError } = await supabase.auth.updateUser({ password });
+        if (passwordError) throw passwordError;
+        window.localStorage.removeItem(PENDING_LINK_KEY);
+        setPendingLink(false); setPassword("");
+        setNotice("Listo. Tu cuenta quedó guardada en este dispositivo y en Supabase.");
+      } else if (mode === "account") {
+        const { data, error: linkError } = await supabase.auth.updateUser(
+          { email: email.trim() },
+          { emailRedirectTo: window.location.origin },
+        );
+        if (linkError) throw linkError;
+        window.localStorage.setItem(PENDING_LINK_KEY, "1");
+        setPendingLink(true);
+        if (data.user) setUser(data.user as AuthUser);
+        setNotice("Te mandamos un enlace para confirmar tu email. Abrilo desde este mismo celular; después vas a elegir tu contraseña.");
+      } else if (mode === "sign-in") {
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (signInError) throw signInError;
+        window.location.reload();
+      }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "No pudimos completar el acceso.";
+      setError(message.toLowerCase().includes("identity") || message.toLowerCase().includes("manual")
+        ? "La vinculación de email todavía no está habilitada en Supabase. Claude tiene que activarla para conservar tus entrenamientos al crear la cuenta."
+        : message);
+    } finally { setBusy(false); }
+  }
+
+  async function resetPassword() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (!email.trim()) throw new Error("Escribí tu email primero.");
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+      if (resetError) throw resetError;
+      setNotice("Te mandamos un enlace para cambiar la contraseña.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "No pudimos enviar el enlace."); }
+    finally { setBusy(false); }
+  }
+
+  if (!ready) return <section className={styles.card}><p className={styles.muted}>Revisando tu cuenta…</p></section>;
+
+  if (user && !user.is_anonymous && !pendingLink) return <section className={styles.card} aria-label="Cuenta">
+    <div className={styles.heading}><span className={styles.icon} aria-hidden>✓</span><div><h2>Tu cuenta</h2><p>Tu progreso se guarda en Supabase.</p></div></div>
+    <p className={styles.email}>{user.email}</p>
+    <p className={styles.muted}>La sesión queda abierta en este celular.</p>
+    <button className={styles.secondary} disabled={busy} onClick={async () => { await supabase.auth.signOut(); window.location.reload(); }}>Cerrar sesión</button>
+  </section>;
+
+  const needsPassword = mode === "new-password" || (pendingLink && user && !user.is_anonymous && Boolean(user.email_confirmed_at));
+  return <section className={styles.card} aria-label="Crear cuenta o ingresar">
+    <div className={styles.heading}><span className={styles.icon} aria-hidden>↗</span><div><h2>{needsPassword ? "Elegí tu contraseña" : mode === "account" ? "Guardá tu progreso" : "Ya tengo una cuenta"}</h2><p>{needsPassword ? mode === "new-password" ? "Creá una clave nueva para volver a entrar." : "El email quedó confirmado. Creá una clave propia." : "Tus entrenamientos quedan asociados a tu email."}</p></div></div>
+    {pendingLink && !needsPassword && <p className={styles.notice}>Revisá tu email y confirmalo desde este celular. Después volvé acá para elegir la contraseña.</p>}
+    {!(pendingLink && !needsPassword) && <form className={styles.form} onSubmit={submit}>
+      {!needsPassword && <label>Email<input type="email" autoComplete="email" inputMode="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="vos@correo.com" /></label>}
+      {(mode === "sign-in" || needsPassword) && <label>Contraseña<input type="password" autoComplete={needsPassword ? "new-password" : "current-password"} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Al menos 8 caracteres" /></label>}
+      <button className={styles.primary} disabled={busy}>{busy ? "Un segundo…" : needsPassword ? mode === "new-password" ? "Actualizar contraseña" : "Guardar contraseña" : mode === "account" ? "Crear cuenta" : "Ingresar"}</button>
+      {mode === "sign-in" && <button type="button" className={styles.link} disabled={busy} onClick={() => void resetPassword()}>Olvidé mi contraseña</button>}
+    </form>}
+    {!needsPassword && !(pendingLink && !needsPassword) && <button className={styles.link} onClick={() => { setMode(mode === "account" ? "sign-in" : "account"); setError(""); setNotice(""); }}>{mode === "account" ? "Ya tengo una cuenta" : "Crear una cuenta nueva"}</button>}
+    {mode === "sign-in" && user?.is_anonymous && <p className={styles.warning}>Al ingresar a una cuenta existente, este historial anónimo de este celular no se combina automáticamente.</p>}
+    {notice && <p className={styles.notice} role="status">{notice}</p>}
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    {mode === "account" && <p className={styles.muted}>Tu cuenta conserva lo que ya cargaste. Usá una contraseña distinta de tu DNI.</p>}
+  </section>;
+}
