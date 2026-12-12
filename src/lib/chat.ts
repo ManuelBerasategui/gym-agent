@@ -9,6 +9,7 @@ import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRouti
 import { EMPTY_CHAT } from "@/types/gym";
 
 const kg = (n: number) => String(n).replace(".", ",");
+const clearlyNoLimitations = (text: string) => /^(no|ninguna|ninguno|nada|sin lesiones|sin limitaciones|no tengo lesiones|no tengo limitaciones|no tengo ninguna lesion|no tengo ninguna limitacion)[.!\s,]*$/.test(text.trim());
 
 /** Primer mensaje del agente: propone solo, sin que el usuario escriba. */
 export function openingMessages(boot: AgentBoot): ChatMessage[] {
@@ -48,6 +49,41 @@ export type ChatResult = {
   routine?: Routine; routineToday?: boolean;
 };
 
+async function addExerciseForFreeSession(query: string, session: Session | null): Promise<Session> {
+  const parsed = parseRoutine(`${query} 3x10`)[0];
+  if (!parsed) throw new Error("No pude identificar ese ejercicio. Decime el nombre como aparece en el catálogo.");
+  const uid = await ensureAuth();
+  const { data: exercise, error: exerciseError } = await supabase.from("exercises").select("*").eq("name", parsed.name).maybeSingle();
+  if (exerciseError || !exercise) throw new Error(exerciseError?.message ?? `No encontré ${parsed.name} en el catálogo.`);
+  let active = session ?? await findTodaySession();
+  if (!active) {
+    const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title: "Entrenamiento libre" }).select("id").single();
+    if (error || !data) throw new Error(error?.message ?? "No se pudo iniciar la sesión.");
+    active = await loadSession(data.id);
+  }
+  if (active.exercises.some((item) => item.exercise.id === exercise.id)) return active;
+  const { error } = await supabase.from("session_exercises").insert({ session_id: active.id, user_id: uid, exercise_id: exercise.id,
+    position: active.exercises.length + 1, target_sets: parsed.sets, target_reps: parsed.reps,
+    target_weight_kg: parsed.weightKg ?? exercise.default_weight_kg, rest_seconds: exercise.rest_seconds });
+  if (error) throw new Error(error.message);
+  return loadSession(active.id);
+}
+
+function sessionRoutineDraft(session: Session): ParsedRoutineItem[] {
+  return session.exercises.filter((item) => item.sets.length > 0).map((item) => ({ name: item.exercise.name,
+    sets: item.sets.length, reps: Math.round(item.sets.reduce((sum, set) => sum + set.reps, 0) / item.sets.length),
+    weightKg: item.sets.at(-1)?.weightKg ?? null, known: true }));
+}
+
+async function finishEntryAndAsk(entry: VoiceEntry, session: Session): Promise<ChatResult> {
+  const result = await finishEntry(entry, session);
+  if (!result.session) return result;
+  const completed = sessionRoutineDraft(result.session);
+  if (completed.length < 3) return result;
+  return { ...result, reply: `${result.reply}\n¿Terminaste o vas a hacer otro ejercicio?`, state: { pending: null,
+    asking: "session_finish_decision", routineDraft: { items: completed, days: [], today: false, key: detectGroup("", completed) ?? undefined } } };
+}
+
 const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "cuerpo completo" };
 
 /** Guarda una rutina dictada, la asigna a los días que nombró y, si es para hoy, la deja cargada. */
@@ -72,11 +108,70 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   const isAnswer = /\d/.test(wordsToDigits(userText)) || /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t) || state.asking === "exercise";
   const isNewTopic = /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);
 
+  if (!session && /(voy a hacer|ahora hago|ahora voy con|arranco con|empiezo con|hice|meti|complete|termine)/.test(t)) {
+    const candidate = parseRoutine(userText)[0];
+    if (candidate && candidate.known) {
+      const active = await addExerciseForFreeSession(candidate.name, null);
+      if (/(hice|meti|complete|termine)/.test(t)) return chatTurn(userText, EMPTY_CHAT, { ...ctx, session: active });
+      return { reply: `Sumé ${active.exercises.at(-1)?.exercise.name ?? candidate.name} a esta sesión. Todavía no anoté ninguna serie; contame cuando termines.`, state: EMPTY_CHAT, session: active };
+    }
+  }
+  if (!session && /(voy a hacer|ahora hago|ahora voy con|quiero hacer)/.test(t) && /(pecho|hombro|espalda|pierna|brazo)/.test(t)) {
+    return { reply: "Dale, arrancamos una sesión libre. ¿Con qué ejercicio querés empezar?", state: EMPTY_CHAT, session: null };
+  }
+
+  if (state.asking === "routine_group" && state.routineDraft?.items.length && session && state.routineDraft.days.length === 0) {
+    const key = detectGroup(userText, state.routineDraft.items);
+    if (!key) return { reply: "¿La guardo para pecho, espalda, piernas o cuerpo completo?", state, session };
+    const saved = await storeRoutine(key, state.routineDraft.items, [], false, session);
+    const summary = await finishSession(session.id);
+    return { ...saved, reply: `Listo, guardé la rutina en Mi rutina y cerré el entrenamiento. ${summary.totalSets} series en ${summary.durationMinutes} min.`, session, finished: true };
+  }
+
   // Rutina dictada: "mañana piernas: sentadilla 4x8 con 80, prensa 4x12..."
   if (state.asking === "routine_group" && state.routineDraft) {
     const key = detectGroup(userText);
     if (!key) return { reply: "¿Es de piernas, pecho y hombros, espalda o cuerpo completo?", state, session };
+    if (!state.routineDraft.items.length) return { reply: "Antes de armarla, ¿tenés alguna lesión o limitación física que deba tener en cuenta?", state: { pending: null, asking: "routine_limitations", routineDraft: { ...state.routineDraft, key } }, session };
     return storeRoutine(key, state.routineDraft.items, state.routineDraft.days, state.routineDraft.today, session);
+  }
+  if (state.asking === "routine_limitations" && state.routineDraft?.key) {
+    if (clearlyNoLimitations(t)) {
+      const tpl = state.routineDraft.key === "full" ? FULL_BODY : TEMPLATES[state.routineDraft.key];
+      const next = await createRoutine(tpl.title, tpl.exercises);
+      return { reply: `Listo, te armé ${tpl.title.toLowerCase()} para hoy. Tocá “Ver rutina” para revisarla.`, state: EMPTY_CHAT, session: next };
+    }
+    if (state.routineDraft.limitationDetails) return { reply: "Gracias por contármelo. Para adaptar la rutina con seguridad, seguí las indicaciones del profesional que te atiende y evitá entrenar con dolor activo. Cuando tengas claros los movimientos permitidos, te ayudo a armarla.", state: EMPTY_CHAT, session };
+    return { reply: "¿Qué lesión o limitación tenés y qué movimientos te indicaron evitar? Si hay dolor activo, consultá con un profesional antes de entrenar.", state: { ...state, routineDraft: { ...state.routineDraft, limitationDetails: true } }, session };
+  }
+  if (state.asking === "session_finish_decision" && session) {
+    if (/(otro|una mas|sigo|contin[uú]o|voy a hacer)/.test(t)) return { reply: "Dale, ¿qué ejercicio vas a hacer ahora?", state: EMPTY_CHAT, session };
+    if (/(termin[eé]|listo|ya est[aá]|por hoy)/.test(t)) return { reply: "¿Querés que guarde los ejercicios de hoy como una rutina para repetirla?", state: { ...state, asking: "session_save_decision" }, session };
+    return { reply: "¿Terminaste por hoy o vas a hacer otro ejercicio?", state, session };
+  }
+  if (state.asking === "session_save_decision" && session) {
+    if (/^(no|mejor no|no gracias|prefiero que no)[.!\s]*$/.test(t)) {
+      const summary = await finishSession(session.id);
+      return { reply: `Listo, cerré el entrenamiento: ${summary.totalSets} series en ${summary.durationMinutes} min.`, state: EMPTY_CHAT, session, finished: true };
+    }
+    if (/\b(si|dale|guard|obvio)\b/.test(t) && state.routineDraft?.items.length) {
+      const draft = state.routineDraft.items;
+      const key = state.routineDraft.key ?? detectGroup("", draft);
+      if (!key) return { reply: "¿La guardo para pecho, espalda, piernas o cuerpo completo?", state: { ...state, asking: "routine_group" }, session };
+      const saved = await storeRoutine(key, draft, [], false, session);
+      const summary = await finishSession(session.id);
+      return { ...saved, reply: `Guardé ${saved.routine?.title ?? "la rutina"} en Mi rutina y cerré el entrenamiento. ${summary.totalSets} series en ${summary.durationMinutes} min.`, session, finished: true };
+    }
+    return { reply: "¿Querés guardar esta rutina para repetirla?", state, session };
+  }
+  if (session && /(voy a hacer|sumame|agregame|meteme|ahora hago|arranco con|empiezo con)/.test(t) && !/(hice|termine|complete|meti)/.test(t)) {
+    const candidate = parseRoutine(userText)[0];
+    if (candidate?.known) {
+      const before = session.exercises.length;
+      const updated = await addExerciseForFreeSession(candidate.name, session);
+      const added = updated.exercises.length > before;
+      return { reply: `${added ? "Sumé" : "Ya está en"} ${candidate.name} ${added ? "a esta sesión" : "la sesión"}. Todavía no anoté ninguna serie; contame cuando termines.`, state: EMPTY_CHAT, session: updated };
+    }
   }
   // "agregame para los martes pecho, hombro y tríceps" / "sacame los jueves" / "los viernes piernas"
   {
@@ -159,7 +254,7 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
         const reps = wantsPlanned && planned ? planned.targetReps : mr ? +mr[1] : mk ? nums.find((x) => x !== +mk[1]) ?? nums[1] : nums[1];
         entry.reps = Math.round(reps); entry.missing = entry.missing.filter((x) => x !== "reps");
       }
-      if (mr && !mk && nums.length === 1) return finishEntry(entry, session);
+      if (mr && !mk && nums.length === 1) return finishEntryAndAsk(entry, session);
       const w = wantsPlanned && planned ? planned.targetWeightKg : mk ? +mk[1] : mr ? nums.find((x) => x !== +mr[1]) ?? nums[0] : n ? +n[0] : null;
       if (w === null) return { reply: "Decime solo el número, en kilos. Ej: 40.", state, session };
       entry.weightKg = w; entry.missing = entry.missing.filter((x) => x !== "weight");
@@ -168,7 +263,7 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
       if (r === null) return { reply: "Decime solo el número de repeticiones. Ej: 8.", state, session };
       entry.reps = r; entry.missing = entry.missing.filter((x) => x !== "reps");
     }
-    return finishEntry(entry, session);
+    return finishEntryAndAsk(entry, session);
   }
 
   // 2) Preguntas y comandos
@@ -213,7 +308,7 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   }
   // Sin señal de que hizo algo (verbo, número o ejercicio nombrado) no se asume una serie.
   const evidence = isDone || /\d/.test(wordsToDigits(userText)) || /(series?|repes|repeticiones|kilos?)/.test(t) || (matchExercise(userText, session)?.score ?? 0) >= 6;
-  if (intent.type === "log" && evidence) return finishEntry(intent.entry, session);
+  if (intent.type === "log" && evidence) return finishEntryAndAsk(intent.entry, session);
   return { reply: "No te entendí. Contame qué hiciste, por ejemplo: \"hice 3 series de press banca con 40 kilos\".", state: EMPTY_CHAT, session };
 }
 
@@ -243,10 +338,9 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
   if (!isLog && !/que toca|rutina de hoy/.test(t) && (wants || bare || asksMuscle)) {
     const tpl = /(piern|gluteo|cuadriceps)/.test(t) ? TEMPLATES.legs : /(espalda|biceps)/.test(t) ? TEMPLATES.pull : /(pecho|hombro|triceps)/.test(t) ? TEMPLATES.push
       : /(cuerpo completo|full|todo|principiante|empezar|primera|simple)/.test(t) ? FULL_BODY : null;
-    if (!tpl) return say("Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?");
-    const s = await createRoutine(tpl.title, tpl.exercises);
-    const first = s.exercises.find((e) => e.sets.length < e.targetSets);
-    return say(`Listo, te armé ${tpl.title.toLowerCase()}: ${tpl.exercises.join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
+    if (!tpl) return { reply: "Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?", state: { pending: null, asking: "routine_group", routineDraft: { items: [], days: [], today: true } }, session };
+    const key: TemplateKey = tpl === TEMPLATES.push ? "push" : tpl === TEMPLATES.pull ? "pull" : tpl === TEMPLATES.legs ? "legs" : "full";
+    return { reply: "Antes de armarla, ¿tenés alguna lesión o limitación física que deba tener en cuenta?", state: { pending: null, asking: "routine_limitations", routineDraft: { items: [], days: [], today: true, key } }, session };
   }
   return null;
 }

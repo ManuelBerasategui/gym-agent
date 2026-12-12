@@ -23,6 +23,10 @@ const TOOLS = [
   tool("log_sets", "Registra series hechas. Llamar SOLO cuando el usuario ya dijo peso y repeticiones.", {
     exercise: str, sets: { type: "array", items: { type: "object", properties: { reps: num, weight_kg: num }, required: ["reps", "weight_kg"] } },
     feel: { type: "string", enum: ["easy", "ok", "hard"] }, next_weight_kg: num }, ["exercise", "sets"]),
+  tool("add_exercise_to_session", "Agrega un ejercicio que el usuario planea hacer a su sesión de hoy, sin registrar series. Úsala para 'voy a hacer X', 'sumame X' o ejercicios nuevos mencionados durante una sesión.", {
+    exercise: str, sets: num, reps: num, weight_kg: num }, ["exercise"]),
+  tool("save_session_as_routine", "Guarda los ejercicios completados en la sesión actual como rutina del usuario. Usar solo después de que el usuario confirme que quiere guardarla.", {
+    key: { type: "string", enum: ["push", "pull", "legs", "full"] }, title: str }, ["key", "title"]),
   tool("swap_exercise", "Cambia un ejercicio de hoy por otro del catálogo.", { from: str, to: str }, ["from", "to"]),
   tool("undo_last_set", "Borra la última serie registrada hoy.", {}),
   tool("finish_session", "Cierra el entrenamiento de hoy.", {}),
@@ -65,9 +69,13 @@ Deno.serve(async (req) => {
       target_sets: Math.min(10, Math.max(1, Math.round(o.sets ?? ex.default_sets))), target_reps: Math.min(50, Math.max(1, Math.round(o.reps ?? ex.default_reps))),
       target_weight_kg: o.weight_kg ?? lastWeight(ex.name) ?? ex.default_weight_kg, rest_seconds: ex.rest_seconds });
 
-    let changed = false, finished = false;
+    let changed = false, finished = false, askWhetherFinished = false;
     const actions: Record<string, (a: any) => Promise<unknown>> = {
       async create_routine(a) {
+        const recentCoachQuestion = [...history.slice(0, -1)].reverse().find((m) => m.role === "assistant" && /lesi[oó]n|limitaci[oó]n f[ií]sica/i.test(m.content));
+        const answeredSafetyCheck = recentCoachQuestion && history.slice(history.indexOf(recentCoachQuestion) + 1, -1).some((m) => m.role === "user");
+        const explicitNoLimit = /\b(sin lesiones|sin limitaciones|no tengo lesiones|ninguna lesion|ninguna limitacion)\b/i.test(history.at(-1)?.content ?? "");
+        if (!answeredSafetyCheck && !explicitNoLimit) throw new Error("Antes de crear la rutina, preguntá por lesiones o limitaciones físicas y esperá la respuesta.");
         const items = a.exercises.slice(0, 10).map((e: any) => ({ e, ex: find(e.name) }));
         const s = await ensure(a.title);
         const kept = s.session_exercises.filter((x: any) => x.sets.length);
@@ -85,7 +93,29 @@ Deno.serve(async (req) => {
         const base = se.sets.length;
         must(await db.from("sets").insert(a.sets.slice(0, 10).map((x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: base + i + 1, reps: Math.round(x.reps), weight_kg: x.weight_kg, feel: a.feel ?? null }))));
         must(await db.from("session_exercises").update({ target_weight_kg: a.next_weight_kg ?? a.sets.at(-1).weight_kg }).eq("id", se.id));
-        return { guardadas: a.sets.length, total_hoy: base + a.sets.length, objetivo: se.target_sets };
+        const after = await getSession();
+        const completedExercises = (after?.session_exercises ?? []).filter((x: any) => x.sets.length > 0).length;
+        const alreadyAsked = history.slice(0, -1).some((m) => m.role === "assistant" && /terminaste o vas a hacer otro/i.test(m.content));
+        if (completedExercises >= 3 && !alreadyAsked) askWhetherFinished = true;
+        return { guardadas: a.sets.length, total_hoy: base + a.sets.length, objetivo: se.target_sets, ejercicios_con_series: completedExercises };
+      },
+      async add_exercise_to_session(a) {
+        const ex = find(a.exercise);
+        const s = await ensure("Entrenamiento libre");
+        const exists = s.session_exercises.find((x: any) => x.exercise_id === ex.id);
+        if (exists) return { agregado: false, ejercicio: ex.name, mensaje: "Ya está en la sesión; no lo dupliques." };
+        must(await db.from("session_exercises").insert(row(s, ex, s.session_exercises.length + 1, a)).select().single());
+        return { agregado: true, ejercicio: ex.name, mensaje: "Agregado sin registrar series." };
+      },
+      async save_session_as_routine(a) {
+        const s = await getSession();
+        const completed = (s?.session_exercises ?? []).filter((x: any) => x.sets.length > 0);
+        if (completed.length < 2) throw new Error("Hacen falta al menos dos ejercicios con series registradas.");
+        const items = completed.map((x: any) => ({ exerciseId: x.exercise.id, name: x.exercise.name,
+          sets: x.sets.length, reps: Math.round(x.sets.reduce((n: number, y: any) => n + y.reps, 0) / x.sets.length),
+          weightKg: Number(x.sets.at(-1).weight_kg) }));
+        must(await db.from("user_routines").upsert({ user_id: user.id, key: a.key, title: String(a.title).slice(0, 60), items, updated_at: new Date().toISOString() }));
+        return { guardados: items.length, rutina: String(a.title).slice(0, 60) };
       },
       async swap_exercise(a) {
         const s = await getSession(); const from = find(a.from), to = find(a.to);
@@ -107,6 +137,11 @@ Deno.serve(async (req) => {
       },
       async finish_session() {
         const s = await getSession(); if (!s) return "no hay sesión activa";
+        const doneCount = s.session_exercises.filter((x: any) => x.sets.length > 0).length;
+        const lastCoachQuestion = [...history.slice(0, -1)].reverse().find((m) => m.role === "assistant")?.content ?? "";
+        const hasSaveDecision = /guardar.*rutina|rutina.*guardar/i.test(lastCoachQuestion);
+        const userDeclinedSave = /\b(no|mejor no|no gracias)\b/i.test(history.at(-1)?.content ?? "");
+        if (doneCount >= 3 && !hasSaveDecision && !userDeclinedSave) return { activa: true, instruccion: "No la cierres todavía. Preguntá si quiere guardar estos ejercicios como rutina y esperá la respuesta." };
         must(await db.from("sessions").update({ status: "finished", finished_at: new Date().toISOString() }).eq("id", s.id)); finished = true;
         return s.session_exercises.filter((x: any) => x.sets.length).map((x: any) => `${x.exercise.name}: ${x.sets.map((y: any) => `${y.reps}x${y.weight_kg}`).join(", ")}`);
       },
@@ -115,12 +150,21 @@ Deno.serve(async (req) => {
     };
 
     const s = await getSession();
+    const lastCoachMessage = [...history.slice(0, -1)].reverse().find((m) => m.role === "assistant")?.content ?? "";
+    const userJustFinished = /\b(termin[eé]|terminamos|listo por hoy|ya est[aá])\b/i.test(history.at(-1)?.content ?? "");
+    if (s && s.session_exercises.filter((x: any) => x.sets.length > 0).length >= 3 && /terminaste o vas a hacer otro/i.test(lastCoachMessage) && userJustFinished) {
+      return json({ reply: "¡Buen trabajo! ¿Querés que guarde los ejercicios de hoy como una rutina para repetirla?", changed: false, finished: false });
+    }
     const weekday = new Date().toLocaleDateString("es-AR", { weekday: "long", timeZone: "America/Argentina/Buenos_Aires" });
     const system = `Sos el coach de gimnasio de una app argentina. Hablás en español rioplatense, con voseo, directo y cálido, sin tecnicismos. Máximo 3 oraciones cortas, sin markdown. El usuario está entrenando con el celular en la mano.
 REGLAS
+- Antes de crear una rutina desde cero, preguntá si tiene alguna lesión o limitación física. Si responde que sí, preguntá cuál y qué movimientos le indicaron evitar; respetá esa indicación, no diagnostiques ni recomiendes entrenar con dolor activo. No repitas la pregunta si ya respondió en esta conversación.
+- Una sesión puede empezar sin rutina. Si el usuario dice que va a hacer un ejercicio, agregalo con add_exercise_to_session y dejá claro que todavía no anotaste series. No reemplaces ni borres ejercicios que ya agregó o completó.
+- Si dice que quiere entrenar un grupo muscular sin nombrar rutina ni ejercicios, no le armes una rutina automáticamente: preguntale con qué ejercicio quiere arrancar y acompañá la sesión libre.
+- Después de registrar series en 3 ejercicios distintos, preguntá si terminó o va a hacer otro. No cierres la sesión automáticamente. Cuando diga que terminó, preguntá si quiere guardar los ejercicios de hoy como rutina; si acepta, pedí grupo (pecho/hombro/tríceps, espalda/bíceps, piernas o cuerpo completo) si no está claro, guardá con save_session_as_routine y después cerrá con finish_session. Si no quiere guardarla, cerrá y listo.
 - Si cuenta series pero falta peso o repeticiones, preguntá SOLO eso en una frase. Nunca inventes ni asumas datos.
 - Cuando tengas todo, usá log_sets y confirmá con lo que sigue. Si hizo todas las repeticiones y la sintió fácil, proponé subir 2,5 kg (1 kg en pesos chicos). Si le costó, mantené o bajá.
-- Si pide una rutina y no sabés qué quiere trabajar o su nivel, hacé una sola pregunta. Si ya alcanza, usá create_routine (4 a 6 ejercicios) y resumila.
+- Si pide una rutina y no sabés qué quiere trabajar o su nivel, hacé una sola pregunta. Después de resolver objetivo y limitaciones físicas, usá create_routine (4 a 6 ejercicios) y resumila.
 - Si una máquina está ocupada, elegí un equivalente del mismo grupo y usá swap_exercise.
 - Puede pedirte cambiar la pantalla (ocultar calendario, etc.) o el plan semanal: hacelo con las herramientas.
 - Nunca digas que guardaste o cambiaste algo si la herramienta no respondió bien.
@@ -144,6 +188,7 @@ Catálogo: ${catalog.map((c) => `${c.name} (${c.swap_group})`).join(", ")}`;
         catch (e) { out = { error: (e as Error).message }; }
         messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(out) });
       }
+      if (askWhetherFinished) return json({ reply: "Ya registramos series en tres ejercicios. ¿Terminaste o vas a hacer otro?", changed, finished: false });
     }
     return json({ reply: "Me quedé a mitad de camino. Fijate cómo quedó la rutina y decime cómo seguimos.", changed, finished });
   } catch (e) { console.error(e); return json({ error: "internal" }, 500); }

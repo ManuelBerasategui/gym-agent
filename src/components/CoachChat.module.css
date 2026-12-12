@@ -35,3 +35,7 @@
 .hold.on{transform:scale(1.18);box-shadow:0 0 0 8px #c8372d26}
 .holdHint{margin:0 4px 6px;font-size:12px;color:#87939f;text-align:center}
 .holdLive{color:#c8372d;font-weight:800}
+.compact{height:100%;min-height:0;border-radius:0;overflow:hidden}
+.compact .scroll{padding:16px 18px;min-height:0}
+.compactEmpty{margin:auto 0;color:#82909b;font-size:14px;text-align:center}
+.compact .bar{padding:10px 14px max(14px,env(safe-area-inset-bottom))}

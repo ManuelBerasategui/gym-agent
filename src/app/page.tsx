@@ -83,6 +83,7 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [page, setPage] = useState<Page>("today");
+  const [trainingCoachOpen, setTrainingCoachOpen] = useState(false);
   const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -448,6 +449,15 @@ export default function Home() {
     {visible?.timer && <section className={`rest-card ${timerRunning ? "resting" : ""}`} aria-label="Descanso"><div className="rest-card-heading"><span>DESCANSO</span><span>{timerRunning ? "RECUPERÁ" : restStarted ? restLeft > 0 ? "EN PAUSA" : "TERMINADO" : "ENTRE SERIES"}</span></div><div className="rest-time">{formatTime(restStarted ? restLeft : activeExercise.restSeconds)}</div><div className="rest-actions">{restStarted ? restLeft > 0 ? <><button onClick={() => setTimerRunning((running) => !running)}>{timerRunning ? "Pausar" : "Reanudar"}</button><button onClick={() => { setRestLeft(0); setRestStarted(false); setTimerRunning(false); }}>Saltear</button></> : <span>Cuando estés, seguí con la próxima serie.</span> : <span>Se ajusta según cómo salió la serie.</span>}</div></section>}
     <details className="remaining-exercises"><summary>Ver rutina completa <span>{completedSets}/{totalSets}</span></summary><div>{exercises.map((exercise, index) => <div className={`compact-exercise ${exercise.id === activeExercise.id ? "current" : ""}`} key={exercise.id}><span>{exercise.sets.length >= exercise.targetSets ? "✓" : String(index + 1).padStart(2, "0")}</span><strong>{exercise.exercise.name}</strong><small>{exercise.sets.length}/{exercise.targetSets}</small></div>)}</div></details>
     {voiceFlow !== "closed" && <VoiceDialog flow={voiceFlow} text={voiceText} entry={voiceEntry} answer={voiceAnswer} error={voiceError} saving={saving} setAnswer={setVoiceAnswer} onAnswer={answerVoiceDetail} onFeel={confirmVoiceEntry} onClose={() => { stopListening.current?.(); setVoiceFlow("closed"); setVoiceError(""); }} />}
+    {boot?.prefs.visible.coach !== false && <>
+      <button className="training-coach-launcher" onClick={() => setTrainingCoachOpen((open) => !open)} aria-expanded={trainingCoachOpen} aria-label={trainingCoachOpen ? "Cerrar coach" : "Hablar con el coach"}>
+        {trainingCoachOpen ? <span aria-hidden="true">×</span> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 10h8M8 13h5"/></svg>}
+      </button>
+      {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach de esta sesión">
+        <header><strong>Coach de esta sesión</strong><button onClick={() => setTrainingCoachOpen(false)} aria-label="Cerrar coach">×</button></header>
+        <CoachChat compact boot={boot} session={session} onSession={(next) => { setSession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onFinished={() => { setTrainingCoachOpen(false); setSession(null); setPage("today"); void bootAgent().then(setBoot).catch(() => undefined); }} onStartTraining={() => setTrainingCoachOpen(false)} />
+      </section>}
+    </>}
   </main>;
 
   return <main className="phone-app today-screen">

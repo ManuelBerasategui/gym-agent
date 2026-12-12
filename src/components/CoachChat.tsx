@@ -15,10 +15,11 @@ type Props = {
   onSession: (session: Session | null) => void; // refrescar la app cuando el coach cambia algo
   onStartTraining?: () => void;
   onFinished?: () => void;
+  compact?: boolean;
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onStartTraining, onFinished }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onFinished, compact = false }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
@@ -145,16 +146,17 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     : [];
 
   return (
-    <div className={css.wrap}>
-      <h1 className={css.head}>Tu coach</h1>
-      {current && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
-      {session && onStartTraining && <section className={css.routineCard} aria-label="Rutina guardada para hoy">
+    <div className={`${css.wrap} ${compact ? css.compact : ""}`}>
+      {!compact && <h1 className={css.head}>Tu coach</h1>}
+      {!compact && current && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
+      {!compact && session && onStartTraining && <section className={css.routineCard} aria-label="Rutina guardada para hoy">
         <span>RUTINA LISTA EN HOY</span><strong>{session.title}</strong><small>{session.exercises.length} ejercicios · queda guardada en tu cuenta</small>
         <button onClick={onStartTraining}>{session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}<b aria-hidden="true">→</b></button>
       </section>}
       <div className={css.scroll} aria-live="polite">
         {!chatReady && <p className={css.restoreNote}>Recuperando lo último que hablaste…</p>}
-        {messages.length === 0 && chatReady && !session && <>
+        {compact && messages.length === 0 && chatReady && <p className={css.compactEmpty}>¿En qué te ayudo con este entrenamiento?</p>}
+        {!compact && messages.length === 0 && chatReady && !session && <>
           <div className={css.hello}>
             <h2>¿Ya tenés una rutina?</h2>
             <p>Podés contársela al coach o pedirle que te arme una con tus objetivos y tus datos.</p>
@@ -164,7 +166,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
             : <button className={css.ask} disabled={busy} onClick={tellExistingRoutine}><span><strong>Ya tengo una rutina</strong><small>Contale qué ejercicios hacés</small></span><b aria-hidden="true">→</b></button>}
           <button className={`${css.ask} ${css.buildOption}`} disabled={busy} onClick={() => send(buildRoutineText)}><span><strong>Quiero que me la arme</strong><small>Usamos tus objetivos y tus datos</small></span><b aria-hidden="true">→</b></button>
         </>}
-        {messages.length === 0 && chatReady && session && <>
+        {!compact && messages.length === 0 && chatReady && session && <>
           <div className={css.hello}>
             <h2>{brief.isRestDay ? "¿Qué hacemos hoy?" : `Hoy toca ${brief.title.toLowerCase()}`}</h2>
             <p>{brief.isRestDay ? "Tu rutina está lista para empezar." : brief.headline}</p>
@@ -176,7 +178,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
         <div ref={end} />
       </div>
-      {messages.length > 0 && session && <div className={css.chips}>
+      {!compact && messages.length > 0 && session && <div className={css.chips}>
         {["Máquina ocupada", "¿Cuánto peso uso?", "Deshacer", "Terminé"].map((q) => <button key={q} disabled={busy} onClick={() => send(q)}>{q}</button>)}
       </div>}
       {(listening || holdHint) && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Grabando… soltá para enviar" : holdHint}</p>}

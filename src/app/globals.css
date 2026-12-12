@@ -284,6 +284,19 @@ button:focus-visible,input:focus-visible,summary:focus-visible { outline:3px sol
 @media (max-width:430px) { .phone-app { box-shadow:none; } }
 @media (prefers-reduced-motion:reduce) { .mic-pulse { animation:none; } }
 
+/* Coach flotante durante la sesión de entrenamiento. */
+.training-coach-launcher { position:fixed; z-index:90; right:max(22px,calc((100vw - 430px)/2 + 18px)); bottom:max(24px,env(safe-area-inset-bottom)); display:grid; place-items:center; width:58px; height:58px; border:0; border-radius:50%; background:#20c879; color:#fff; box-shadow:0 8px 24px #149c5a55,0 0 0 5px #20c87926; transition:transform .18s,box-shadow .18s; }
+.training-coach-launcher:hover { transform:translateY(-2px); box-shadow:0 10px 28px #149c5a66,0 0 0 7px #20c8792b; }
+.training-coach-launcher svg { width:27px; height:27px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.training-coach-launcher>span { font-size:30px; line-height:1; }
+.training-coach-panel { position:fixed; z-index:89; left:50%; bottom:max(94px,calc(env(safe-area-inset-bottom) + 84px)); transform:translateX(-50%); display:flex; flex-direction:column; width:min(490px,calc(100vw - 24px)); height:min(74dvh,690px); overflow:hidden; border:1px solid #dfe7e4; border-radius:22px; background:#f0f3f8; box-shadow:0 18px 54px #14232e40; }
+.training-coach-panel>header { flex:none; min-height:50px; display:flex; align-items:center; justify-content:space-between; padding:0 16px; border-bottom:1px solid #dfe5e9; color:#24313b; }
+.training-coach-panel>header strong { font-size:14px; }
+.training-coach-panel>header button { display:grid; place-items:center; width:34px; height:34px; border:0; border-radius:50%; background:transparent; color:#667582; font-size:24px; }
+.training-coach-panel .compact { flex:1; }
+@media (min-width:760px) { .training-coach-panel { bottom:28px; height:min(82dvh,760px); } .training-coach-launcher { right:max(24px,calc((100vw - 430px)/2 + 18px)); } }
+@media (max-height:620px) { .training-coach-panel { height:calc(100dvh - 118px); bottom:94px; } }
+
 .phone-app.coach-screen { height:100dvh; min-height:0; padding:0 0 calc(61px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; }
 
 /* En escritorio la app sigue en formato celular, en foco sobre un fondo desenfocado. */
