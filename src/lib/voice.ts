@@ -40,7 +40,10 @@ export function wordsToDigits(text: string): string {
 
 /** Palabras sueltas que identifican cada ejercicio al hablar ("banca", "jalón"...). */
 const ALIASES: Record<string, string[]> = {
-  "press banca": ["banca", "press plano", "banco plano"], "jalon al pecho": ["jalon", "polea al pecho"], "press militar": ["militar"],
+  "press banca": ["banca", "press plano", "banco plano", "barra con banco plano", "banco horizontal con barra"],
+  "press inclinado con barra": ["press banca inclinado", "inclinado con barra", "barra con banco inclinado", "levanté la barra con el banco inclinado"],
+  "peso muerto": ["piso muerto", "peso muerto convencional", "levantamiento desde el suelo"],
+  "jalon al pecho": ["jalon", "polea al pecho"], "press militar": ["militar"],
   "remo sentado": ["remo sentado"], "elevaciones laterales": ["laterales", "elevaciones"],
   "triceps en polea": ["triceps"], "dominadas asistidas": ["dominadas asistidas"], "curl de biceps": ["biceps", "curl"],
   "sentadilla": ["sentadilla"], "prensa": ["prensa"], "peso muerto rumano": ["rumano"],

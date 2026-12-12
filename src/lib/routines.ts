@@ -17,13 +17,13 @@ const argDay = (offset = 0) => DAYS[(new Date(new Date().toLocaleString("en-US",
 
 // Nombres comunes que la gente usa para ejercicios del catálogo.
 const ALIASES: Record<string, string[]> = {
-  "Press banca": ["press plano", "banco plano", "press de banca", "pecho plano", "press banca"],
+  "Press banca": ["press plano", "banco plano", "press de banca", "pecho plano", "press banca", "barra con banco plano", "banco horizontal con barra"],
   "Press inclinado con mancuernas": ["press inclinado", "inclinado con mancuernas", "banco inclinado"],
   "Sentadilla": ["sentadilla", "squat", "sentadillas"],
   "Prensa": ["prensa", "prensa 45", "prensa de piernas"],
   "Peso muerto rumano": ["peso muerto rumano", "rumano"],
-  "Peso muerto": ["piso muerto", "peso muerto convencional", "deadlift"],
-  "Press inclinado con barra": ["press banca inclinado con barra", "inclinado con barra", "banco inclinado barra"],
+  "Peso muerto": ["piso muerto", "peso muerto convencional", "deadlift", "peso muerto desde el piso", "levantamiento desde el suelo"],
+  "Press inclinado con barra": ["press banca inclinado con barra", "press banca inclinado", "inclinado con barra", "banco inclinado barra", "barra con banco inclinado", "levanté la barra con el banco inclinado"],
   "Flexiones de brazos": ["flexiones", "lagartijas", "push ups"],
   "Dominadas": ["dominadas libres", "pull ups", "barra fija"],
   "Elevación de piernas": ["elevaciones de piernas", "subida de piernas"],

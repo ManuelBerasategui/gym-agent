@@ -58,7 +58,21 @@ Deno.serve(async (req) => {
     const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     const find = (n: string) => {
       const sought = norm(String(n));
-      const ex = catalog.find((c) => norm(c.name) === sought || (c.aliases ?? []).some((alias: string) => norm(alias) === sought));
+      const exact = catalog.find((c) => norm(c.name) === sought || (c.aliases ?? []).some((alias: string) => norm(alias) === sought));
+      if (exact) return exact;
+      // El audio suele traer una descripción en vez del nombre de catálogo:
+      // "me senté en el banco y levanté la barra inclinado".
+      const tokens = sought.split(/[^a-z0-9]+/).filter((token) => token.length > 2 && !["con", "una", "uno", "del", "desde", "hice", "hacer", "hoy", "levanté", "levante", "senté", "sente", "barra", "mancuerna", "mancuernas", "polea", "cable", "máquina", "maquina"].includes(token));
+      const equipment = /\b(barra|barbell)\b/.test(sought) ? "barbell" : /\b(mancuerna|mancuernas)\b/.test(sought) ? "dumbbell" : /\b(polea|cable)\b/.test(sought) ? "cable" : /\b(maquina|máquina)\b/.test(sought) ? "machine" : null;
+      const ranked = catalog.map((candidate) => {
+        if (equipment && candidate.equipment !== equipment) return { candidate, score: 0 };
+        const terms = [candidate.name, ...(candidate.aliases ?? [])].flatMap((phrase: string) => norm(phrase).split(/[^a-z0-9]+/));
+        const score = tokens.filter((token) => terms.some((term: string) => term === token || (token.length >= 5 && term.startsWith(token)))).length;
+        return { candidate, score };
+      }).sort((a, b) => b.score - a.score);
+      const chosen = ranked[0];
+      const ambiguous = chosen && ranked[1]?.score === chosen.score;
+      const ex = chosen && chosen.score >= (equipment ? 1 : 2) && !ambiguous ? chosen.candidate : null;
       if (!ex) throw new Error(`"${n}" no está en el catálogo. Usá un nombre exacto del catálogo.`);
       return ex;
     };

@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, finishSession, addExerciseToSession } from "@/lib/gym";
 import { findTodaySession } from "@/lib/plan";
 import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
-import { setPrefs } from "@/lib/plan";
+import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, VoiceEntry } from "@/types/gym";
@@ -266,9 +266,24 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
     const key: TemplateKey | null = /(piern|gluteo|cuadriceps)/.test(t) ? "legs" : /(espalda|biceps)/.test(t) ? "pull" : /(pecho|hombro|triceps)/.test(t) ? "push"
       : /(cuerpo completo|full|todo|principiante|empezar|primera|simple)/.test(t) ? "full" : null;
     if (!key) return say("Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?");
+    const prefs = await getPrefs();
+    const base = await getRoutine(key);
+    const strengthGoal = prefs.profile.goal === "strength";
+    const enduranceGoal = prefs.profile.goal === "endurance";
+    const weeklyDays = prefs.profile.daysPerWeek ?? 3;
+    const volumeSets = weeklyDays <= 2 ? 4 : weeklyDays >= 5 ? 2 : 3;
+    const plannedItems = base.items.map((item) => {
+      const compound = /(sentadilla|prensa|press|peso muerto|remo|jal[oó]n)/i.test(item.name);
+      const targetSets = strengthGoal && compound ? Math.min(4, volumeSets + 1) : volumeSets;
+      const targetReps = strengthGoal ? (compound ? 6 : 10) : enduranceGoal ? (compound ? 12 : 15) : (compound ? 10 : 12);
+      return { name: item.name, sets: targetSets, reps: targetReps, weightKg: item.weightKg, known: true };
+    });
+    await saveRoutine(key, plannedItems, base.days, base.title);
     const s = await routineToToday(key);
+    const goalLabel = strengthGoal ? "fuerza" : enduranceGoal ? "resistencia" : "ganar músculo";
+    const frequency = prefs.profile.daysPerWeek ? ` para entrenar ${prefs.profile.daysPerWeek} días por semana` : "";
     const first = s.exercises.find((e) => e.sets.length < e.targetSets);
-    return say(`Listo, hoy ${GROUP_NAMES[key]}: ${s.exercises.map((e) => e.exercise.name).join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
+    return say(`Listo, armé y guardé tu rutina de ${GROUP_NAMES[key]} para ${goalLabel}${frequency}. Ya está en Hoy y en Mi rutina: ${s.exercises.map((e) => `${e.exercise.name} ${e.targetSets}×${e.targetReps}`).join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
   }
   return null;
 }

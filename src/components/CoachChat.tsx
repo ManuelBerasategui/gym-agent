@@ -54,7 +54,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       if (!cancelled) { storeKey.current = key; setChatReady(true); }
     }).catch(() => { if (!cancelled) setChatReady(true); });
     return () => { cancelled = true; };
-  }, []);
+  }, [conversationScope]);
 
   useEffect(() => {
     if (!chatReady || !storeKey.current) return;
@@ -154,7 +154,6 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     requestAnimationFrame(() => input.current?.focus());
   }
 
-  const mainText = session ? "¿Qué toca hoy?" : buildRoutineText;
   const ideas = session
     ? ["¿Cuánto peso uso?", "La máquina está ocupada", "Quiero cambiar la rutina"]
     : [];

@@ -16,6 +16,7 @@ import { demoRequested, loadDemoHistory } from "@/lib/demo";
 import { bootAgent, getCalendar, interpretVoice } from "@/lib/agent";
 import { finishSession, logSet, swapExercise } from "@/lib/gym";
 import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
+import { cancelRestNotification, disablePushNotifications, enablePushNotifications, hasDevicePush, pushSupported, scheduleRestNotification } from "@/lib/push";
 import { listenHold, logVoiceEntry, speechSupported } from "@/lib/voice";
 import type { AgentBoot, CalendarDay, DayKey, Feel, Session, SessionSummary, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
 
@@ -53,10 +54,6 @@ const FEATURE_OPTIONS: { key: keyof Features; title: string; copy: string }[] = 
 const SURVEY_STEPS = 6;
 const EMPTY_EXERCISES: Session["exercises"] = [];
 
-function dayLabel(date: string) {
-  const value = new Date(`${date}T12:00:00`);
-  return new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: "America/Argentina/Buenos_Aires" }).format(value);
-}
 function weightLabel(value: number) {
   return `${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(value)} kg`;
 }
@@ -116,7 +113,6 @@ export default function Home() {
   const [voiceAnswer, setVoiceAnswer] = useState("");
   const [voiceError, setVoiceError] = useState("");
   const stopListening = useRef<null | ((cancel?: boolean) => void)>(null);
-  const notifiedDate = useRef("");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -150,10 +146,7 @@ export default function Home() {
       if (cancelled) return;
       setBoot(result);
       setSession(result.session);
-      if (result.prefs.notificationsEnabled && notifiedDate.current !== result.brief.date) {
-        notifiedDate.current = result.brief.date;
-        void showBriefNotification(result.brief);
-      }
+      if (result.prefs.notificationsEnabled && !hasDevicePush()) void showBriefNotification(result.brief);
     }).catch((cause: unknown) => {
       if (!cancelled) setError(errorText(cause));
     }).finally(() => { if (!cancelled) setLoading(false); });
@@ -193,7 +186,7 @@ export default function Home() {
         setRestEndsAt(saved.running && remaining > 0 ? saved.endsAt : null);
         if (saved.running && remaining === 0) {
           window.localStorage.removeItem(`gym-agent-rest-${sessionId}`);
-          if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
+          if (!hasDevicePush() && typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
         }
       } catch { /* Si el dato local está dañado, el descanso empieza desde cero. */ }
     }, 0);
@@ -208,7 +201,8 @@ export default function Home() {
       if (remaining === 0) {
         setTimerRunning(false); setRestEndsAt(null);
         if (sessionId) window.localStorage.removeItem(`gym-agent-rest-${sessionId}`);
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
+        if (sessionId) void cancelRestNotification(sessionId);
+        if (!hasDevicePush() && typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
       }
     };
     tick();
@@ -222,6 +216,8 @@ export default function Home() {
     const endsAt = running ? Date.now() + remaining * 1000 : 0;
     setRestLeft(remaining); setTimerRunning(running); setRestEndsAt(running ? endsAt : null); setRestStarted(true);
     try { window.localStorage.setItem(`gym-agent-rest-${session.id}`, JSON.stringify({ endsAt, remaining, running })); } catch { /* El reloj sigue funcionando en esta pantalla. */ }
+    if (running && remaining > 0) void scheduleRestNotification(session.id, endsAt);
+    else void cancelRestNotification(session.id);
   }
 
   function finishLocally(finalSummary: SessionSummary) {
@@ -299,6 +295,24 @@ export default function Home() {
     setPrefsSaving(true); setError("");
     try {
       const updated = await setPrefs(patch);
+      setBoot((current) => current ? { ...current, prefs: updated } : current);
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setPrefsSaving(false); }
+  }
+
+  async function toggleWorkoutNotifications(enabled: boolean) {
+    if (!boot) return;
+    setPrefsSaving(true); setError("");
+    try {
+      if (enabled) {
+        if (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) await enablePushNotifications();
+        else {
+          if (!pushSupported()) throw new Error("Este navegador no permite notificaciones. Probá desde Chrome o instalá la app.");
+          const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+          if (permission !== "granted") throw new Error("Necesito permiso para mandarte avisos de entrenamiento.");
+        }
+      } else await disablePushNotifications();
+      const updated = await setPrefs({ notificationsEnabled: enabled });
       setBoot((current) => current ? { ...current, prefs: updated } : current);
     } catch (cause) { setError(errorText(cause)); }
     finally { setPrefsSaving(false); }
@@ -464,7 +478,6 @@ export default function Home() {
   if (error && !boot) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><section className="empty-state"><span className="state-icon">!</span><p className="section-kicker">NO PUDIMOS CARGARLO</p><h1>Probemos de nuevo.</h1><p className="state-copy">{error}</p><button className="button button-primary full-button" onClick={() => { setError(""); setLoading(true); setBootAttempt((attempt) => attempt + 1); }}>Reintentar</button></section></main>;
 
   const prefs = boot?.prefs;
-  const date = boot?.brief.date;
   const monthDate = new Date(calendarMonth.year, calendarMonth.month - 1, 15);
   const monthLabel = new Intl.DateTimeFormat("es-AR", { month: "long", year: "numeric" }).format(monthDate);
   const firstWeekday = (new Date(calendarMonth.year, calendarMonth.month - 1, 1).getDay() + 6) % 7;
@@ -487,7 +500,7 @@ export default function Home() {
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
   if (page === "food" && features.food) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
-  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><AccountAccess /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>Te avisamos cuando toque entrenar.</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void savePreferences({ notificationsEnabled: event.target.checked })} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><AccountAccess /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>{process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ? "Te avisamos a la hora elegida, incluso con la app cerrada." : "Aviso cuando abras la app. Falta activar Push en segundo plano."}</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void toggleWorkoutNotifications(event.target.checked)} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
   if (page === "calendar" && features.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setCalendarMode("list")} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
@@ -500,7 +513,6 @@ export default function Home() {
       <div className="set-progress-row"><span>{activeExercise.exercise.modality === "cardio" ? "Actividad" : "Serie"} <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
       <div className={`entry-card ${noExternalLoad ? "bodyweight-entry" : ""}`}>{!noExternalLoad && <><label className="entry-field"><span>PESO <small>kg</small></span><div className="number-control"><button aria-label="Bajar peso" onClick={() => updateEntryDraft("weightKg", String(Math.max(0, Number(weightKg.replace(",", ".")) - 2.5)).replace(".", ","))}>−</button><input inputMode="decimal" aria-label="Peso en kilogramos" value={weightKg} onChange={(event) => updateEntryDraft("weightKg", event.target.value)} /><button aria-label="Subir peso" onClick={() => updateEntryDraft("weightKg", String(Number(weightKg.replace(",", ".")) + 2.5).replace(".", ","))}>+</button></div></label><span className="entry-divider" /></>}<label className="entry-field reps-field"><span>{activeExercise.exercise.modality === "cardio" ? "DURACIÓN (MIN)" : "REPETICIONES"}</span><div className="number-control"><button aria-label={activeExercise.exercise.modality === "cardio" ? "Restar un minuto" : "Bajar repeticiones"} onClick={() => updateEntryDraft("reps", String(Math.max(1, Number(reps) - 1)))}>−</button><input inputMode="numeric" aria-label={activeExercise.exercise.modality === "cardio" ? "Duración en minutos" : "Repeticiones"} value={reps} onChange={(event) => updateEntryDraft("reps", event.target.value)} /><button aria-label={activeExercise.exercise.modality === "cardio" ? "Sumar un minuto" : "Subir repeticiones"} onClick={() => updateEntryDraft("reps", String(Number(reps) + 1))}>+</button></div></label></div>
       {visible?.coachTips && coachMessage && <div className="coach-line" role="status"><span>↗</span><p>{coachMessage}</p></div>}{error && <p className="inline-error" role="alert">{error}</p>}
-      <button className={`warmup-toggle ${warmupMode ? "active" : ""}`} onClick={() => setWarmupMode((warmup) => !warmup)} disabled={saving}>{warmupMode ? "Entrada en calor activada" : "Esto es una entrada en calor"}</button>
       {activeExercise.exercise.modality !== "cardio" && <button className={`warmup-toggle ${warmupMode ? "active" : ""}`} onClick={() => setWarmupMode((warmup) => !warmup)} disabled={saving}>{warmupMode ? "Entrada en calor activada" : "Esto es una entrada en calor"}</button>}
       {!feedbackOpen ? <><button className="button button-primary full-button log-button" onClick={() => void saveSet()} disabled={saving || timerRunning}>{saving ? "Guardando…" : warmupMode ? "Registrar entrada en calor" : activeExercise.exercise.modality === "cardio" ? "Registrar actividad" : "Registrar serie"}</button>{!warmupMode && activeExercise.exercise.modality !== "cardio" && <button className="effort-link" onClick={() => setFeedbackOpen(true)} disabled={saving}>Decir cómo me fue (opcional)</button>}</> : <div className="feedback-panel"><p>¿Cómo se sintió? (opcional)</p><div className="feel-buttons"><button onClick={() => void saveSet("easy")} disabled={saving}>Fácil</button><button onClick={() => void saveSet("ok")} disabled={saving}>Justo</button><button onClick={() => void saveSet("hard")} disabled={saving}>Duro</button></div><button className="effort-skip" onClick={() => { setFeedbackOpen(false); void saveSet(); }} disabled={saving}>Registrar sin responder</button>{saving && <small>Guardando…</small>}</div>}
       {canShowVoice && <button className="voice-button" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); openVoice(); }} onPointerUp={() => { stopListening.current?.(); stopListening.current = null; }} onPointerCancel={() => { stopListening.current?.(true); stopListening.current = null; setVoiceFlow("closed"); }} disabled={saving}><span className="mic-icon">●</span>Mantené apretado para hablar</button>}

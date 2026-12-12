@@ -173,7 +173,6 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
 /** Muestra la notificación del navegador (si hay permiso). Devuelve true si se mostró. */
 export async function showBriefNotification(brief: DailyBrief): Promise<boolean> {
   if (typeof window === "undefined" || !("Notification" in window)) return false;
-  if (Notification.permission === "default") await Notification.requestPermission();
   if (Notification.permission !== "granted") return false;
   new Notification(brief.notificationTitle, { body: brief.notificationBody });
   return true;
