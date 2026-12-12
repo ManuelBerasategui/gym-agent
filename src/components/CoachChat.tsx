@@ -161,7 +161,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
         {text.trim() || boot.prefs.visible.voice === false
           ? <button className={css.round} disabled={!chatReady || busy || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
-          : <button type="button" className={`${css.round} ${listening ? css.on : ""}`} disabled={!chatReady || busy} onClick={mic} aria-label={listening ? "Dejar de escuchar" : "Hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
+          : <button type="button" className={`${css.round} ${listening ? css.on : ""}`} disabled={!chatReady || busy} onClick={() => mic()} aria-label={listening ? "Dejar de escuchar" : "Hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
       </form>
     </div>
   );
