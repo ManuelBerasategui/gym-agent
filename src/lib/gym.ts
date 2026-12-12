@@ -18,12 +18,25 @@ import type {
 
 /** Garantiza un usuario (anónimo) con sesión. Se llama solo desde las demás funciones. */
 let authInFlight: Promise<string> | null = null;
+// Si cambia el usuario (ingresa con email, sale), el próximo ensureAuth vuelve a resolverlo.
+if (typeof window !== "undefined") {
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") authInFlight = null;
+  });
+}
+
 export function ensureAuth(): Promise<string> {
   // Una sola resolución aunque se llame en paralelo (si no, se crean varios usuarios anónimos).
   if (!authInFlight) {
     authInFlight = (async () => {
       const { data } = await supabase.auth.getSession();
-      if (data.session) return data.session.user.id;
+      if (data.session) {
+        // Una sesión guardada puede estar vencida o ser de un usuario que ya no existe:
+        // se valida contra el servidor y, si no sirve, se arranca una nueva en vez de fallar al guardar.
+        const { data: u, error: uErr } = await supabase.auth.getUser();
+        if (!uErr && u.user) return u.user.id;
+        await supabase.auth.signOut({ scope: "local" });
+      }
       const { data: created, error } = await supabase.auth.signInAnonymously();
       if (error || !created.user) throw new Error(`Auth anónima falló: ${error?.message ?? "sin usuario"}`);
       return created.user.id;

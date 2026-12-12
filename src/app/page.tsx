@@ -353,8 +353,10 @@ export default function Home() {
     try {
       await saveProfile({ name: completed.name, goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight });
       await setPrefs({ visible: { ...features, history: features.history } });
-    } catch {
-      setSurveyError("No pudimos guardar tus datos. Revisá tu conexión e intentá de nuevo.");
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      console.error("No se pudo guardar la encuesta:", why);
+      setSurveyError(`No pudimos guardar tus datos (${why.slice(0, 80)}). Probá de nuevo.`);
       return;
     } finally { setSurveySaving(false); }
     setLoading(true);
