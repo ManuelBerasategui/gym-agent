@@ -14,7 +14,7 @@
 .navItem svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .navActive{color:var(--accent)}
 .coachButton{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;margin:-26px 4px 0;border:0;background:transparent;color:var(--ink);font-size:11px;font-weight:800;cursor:pointer}
-.coachButton svg{box-sizing:content-box;width:28px;height:28px;padding:16px;border-radius:50%;background:var(--accent);color:var(--paper);fill:currentColor;box-shadow:0 8px 22px rgba(0,0,0,.35),0 0 0 5px var(--paper)}
+.coachButton svg{box-sizing:content-box;width:28px;height:28px;padding:16px;border-radius:50%;background:var(--accent);color:#fff;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;box-shadow:0 8px 22px rgba(18,169,103,.35),0 0 0 5px var(--paper)}
 .nav .coachButton span{display:block;min-width:0;height:auto;padding:0;background:none;font-size:11px;line-height:1.2}
 .nav .navItem svg,.nav .coachButton svg{flex:none}
 .coachActive svg{outline:2px solid var(--accent);outline-offset:6px}
@@ -99,3 +99,10 @@
 
 @media (prefers-reduced-motion:reduce){.tourRing{transition:none}}
 .nav .coachButton{flex:none;min-width:72px;color:var(--ink);font-size:11px}
+
+/* Barra oscura flotante del rediseño: etiquetas chicas bajo cada ícono, coach elevado */
+.nav .navItem{height:auto;padding:4px 0 2px;gap:3px;color:#aeb9c3;font-size:10px}
+.nav .navItem svg{width:23px;height:23px}
+.nav .navActive{color:#36d889}
+.nav .coachButton{color:#fff;margin-top:-30px}
+.nav .coachButton svg{width:28px;height:28px}

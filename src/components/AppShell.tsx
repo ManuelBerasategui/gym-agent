@@ -22,12 +22,13 @@ export function TopBar({ title, name, onProfile, onBack }: { title?: ReactNode; 
   </header>;
 }
 
+// Íconos del rediseño visual (trazo 1,8).
 const ICONS: Record<string, ReactNode> = {
-  today: <path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
-  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
-  food: <><path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10" /><path d="M17 21V3c-2.5 1-4 4-4 8h4" /></>,
-  history: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
-  coach: <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" />,
+  today: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
+  calendar: <><rect x="3" y="5" width="18" height="16" rx="2.5" /><path d="M7 3v4m10-4v4M3 10h18" /></>,
+  food: <><circle cx="12" cy="13" r="7.5" /><path d="M4 3v5M2 3v3a2 2 0 0 0 4 0V3M4 8v13M19 3v18m0-18c-2 2-3 4-3 7h3" /></>,
+  history: <><path d="M4 19V5m0 14h17" /><path d="m7 15 4-4 3 2 6-7" /><path d="M16 6h4v4" /></>,
+  coach: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5a7.5 7.5 0 1 1 17-4Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" strokeWidth="2.6" /></>,
 };
 
 /** Barra inferior: dos secciones a cada lado y el coach destacado en el centro. */
