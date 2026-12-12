@@ -250,9 +250,9 @@ export type ChatMessage = { role: "user" | "agent"; text: string };
 export type ChatState = {
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | "routine_group" | "routine_exercises" | null;
+  asking: "exercise" | "weight" | "reps" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   /** Rutina dictada que espera saber de qué grupo es. */
-  routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey } | null;
+  routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey; limitationDetails?: boolean } | null;
 };
 /** Ejercicio entendido de una rutina dictada, todavía sin guardar. */
 export type ParsedRoutineItem = { name: string; sets: number; reps: number; weightKg: number | null; known: boolean };

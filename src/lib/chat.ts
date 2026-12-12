@@ -50,6 +50,54 @@ export type ChatResult = {
 
 const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "cuerpo completo" };
 
+async function startGroupRoutine(text: string, currentSession: Session | null, state: ChatState): Promise<ChatResult | null> {
+  if (state.asking === "routine_limitations" || state.asking === "routine_limitation_details") return null;
+  const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!/(\barranco\b|\bempiezo\b|\barrancar\b|\bempezar\b|\bvoy con\b|\bahora hago\b|\bahora arranco\b|\bhoy hago\b|\bhagamos\b|\bquiero arrancar\b|\bquiero empezar\b|\bquiero entrenar\b)/.test(normalized)) return null;
+  // Si nombró un ejercicio puntual, conservar el flujo de ese ejercicio.
+  if (parseRoutine(text).length) return null;
+  const key = detectGroup(text);
+  if (!key) return null;
+  let routine = await getRoutine(key);
+  // create_routine guarda primero en la sesión de hoy. Si todavía no existe una plantilla
+  // personalizada, recuperamos de ahí la rutina que el coach acaba de generar.
+  if (!routine.custom && currentSession?.exercises.length && detectGroup(currentSession.title) === key) {
+    await saveRoutine(key, currentSession.exercises.map((exercise) => ({
+      name: exercise.exercise.name, sets: exercise.targetSets, reps: exercise.targetReps,
+      weightKg: exercise.targetWeightKg, known: true,
+    })), [], GROUP_NAMES[key]);
+    routine = await getRoutine(key);
+  }
+  const session = await routineToToday(key);
+  const first = session.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
+  const names = routine.items.map((item) => item.name).join(", ");
+  return { reply: `Dale, cargué tu rutina de ${routine.title}: ${names}. Arrancá con ${first?.exercise.name ?? routine.items[0]?.name ?? "el primer ejercicio"}; todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session, routine, routineToday: true };
+}
+
+function askRoutineLimitations(key: TemplateKey, days: DayKey[], today: boolean, session: Session | null): ChatResult {
+  return { reply: "Antes de armarla, ¿tenés alguna lesión o limitación física que deba tener en cuenta?", state: { pending: null, asking: "routine_limitations", routineDraft: { items: [], days, today, key } }, session };
+}
+
+async function buildSuggestedRoutine(key: TemplateKey, days: DayKey[], today: boolean, session: Session | null): Promise<ChatResult> {
+  const prefs = await getPrefs();
+  const base = await getRoutine(key);
+  const strengthGoal = prefs.profile.goal === "strength";
+  const enduranceGoal = prefs.profile.goal === "endurance";
+  const weeklyDays = prefs.profile.daysPerWeek ?? 3;
+  const volumeSets = weeklyDays <= 2 ? 4 : weeklyDays >= 5 ? 2 : 3;
+  const plannedItems = base.items.map((item) => {
+    const compound = /(sentadilla|prensa|press|peso muerto|remo|jal[oó]n)/i.test(item.name);
+    const targetSets = strengthGoal && compound ? Math.min(4, volumeSets + 1) : volumeSets;
+    const targetReps = strengthGoal ? (compound ? 6 : 10) : enduranceGoal ? (compound ? 12 : 15) : (compound ? 10 : 12);
+    return { name: item.name, sets: targetSets, reps: targetReps, weightKg: item.weightKg, known: true };
+  });
+  await saveRoutine(key, plannedItems, days, base.title);
+  const nextSession = today ? await routineToToday(key) : session;
+  const goalLabel = strengthGoal ? "fuerza" : enduranceGoal ? "resistencia" : "ganar músculo";
+  const frequency = prefs.profile.daysPerWeek ? ` para entrenar ${prefs.profile.daysPerWeek} días por semana` : "";
+  return { reply: `Listo. Te armé y guardé la rutina de ${GROUP_NAMES[key]} para ${goalLabel}${frequency}. Tocá “Ver rutina” para revisar los ejercicios y sus objetivos antes de empezar.`, state: EMPTY_CHAT, session: nextSession };
+}
+
 /** Guarda una rutina dictada, la asigna a los días que nombró y, si es para hoy, la deja cargada. */
 async function storeRoutine(key: TemplateKey, items: ParsedRoutineItem[], days: DayKey[], today: boolean, session: Session | null): Promise<ChatResult> {
   const routine = await saveRoutine(key, items, days);
@@ -69,6 +117,8 @@ async function storeRoutine(key: TemplateKey, items: ParsedRoutineItem[], days: 
 export async function chatTurn(userText: string, state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   const { session, brief } = ctx;
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const startGroup = await startGroupRoutine(userText, session, state);
+  if (startGroup) return startGroup;
   const plannedItems = parseRoutine(userText);
   const saysPlanExercise = !/\bmanana\b/.test(t) && !/(hice|termine|complete|ya fueron|meti)/.test(t)
     && /(quiero hacer|voy a|vamos a|sumame|meteme|agregame|agrega|inclui|arranco con|empiezo con)/.test(t);
@@ -91,7 +141,15 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   if (state.asking === "routine_group" && state.routineDraft) {
     const key = detectGroup(userText);
     if (!key) return { reply: "¿Es de piernas, pecho y hombros, espalda o cuerpo completo?", state, session };
+    if (!state.routineDraft.items.length) return askRoutineLimitations(key, state.routineDraft.days, state.routineDraft.today, session);
     return storeRoutine(key, state.routineDraft.items, state.routineDraft.days, state.routineDraft.today, session);
+  }
+  if (state.asking === "routine_limitations" && state.routineDraft?.key) {
+    if (/\b(no|ninguna|ninguno|nada|no tengo|sin lesiones|sin limitaciones)\b/.test(t)) return buildSuggestedRoutine(state.routineDraft.key, state.routineDraft.days, state.routineDraft.today, session);
+    return { reply: "¿Qué lesión o limitación tenés y qué movimientos te indicaron evitar? Si hay dolor activo, consultá con un profesional antes de entrenar.", state: { ...state, asking: "routine_limitation_details" }, session };
+  }
+  if (state.asking === "routine_limitation_details" && state.routineDraft?.key) {
+    return { reply: "Gracias, lo tengo en cuenta. Para adaptar la rutina con seguridad, seguí las indicaciones del profesional que te atiende. ¿Te dio el visto bueno para entrenar y una lista clara de movimientos permitidos?", state: { ...state, asking: "routine_limitations" }, session };
   }
   // "agregame para los martes pecho, hombro y tríceps" / "sacame los jueves" / "los viernes piernas"
   {
@@ -293,6 +351,9 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
  */
 export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   await ensureAuth();
+  const lastText = messages[messages.length - 1]?.text ?? "";
+  const startGroup = await startGroupRoutine(lastText, ctx.session, state);
+  if (startGroup) return startGroup;
   const { data, error } = await supabase.functions.invoke("coach", { body: { messages } });
   if (!error && data?.reply) {
     const session = data.finished ? null : data.changed ? await findTodaySession() : ctx.session;
