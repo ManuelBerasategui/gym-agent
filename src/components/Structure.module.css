@@ -129,3 +129,18 @@
 .todayCard .progress{background:rgba(255,255,255,.3)}
 .todayCard .progress span{background:#fff}
 .todayCard :global(.button-primary){margin-top:8px;background:#fff!important;color:var(--accent-dark)!important;box-shadow:none}
+
+/* Recorrido: tarjeta prolija */
+.tourCard{padding:20px 20px 16px;border-radius:22px;background:#fff;color:var(--ink)}
+.tourCard h2{margin:12px 0 6px;color:var(--ink);font-size:19px;font-weight:800;letter-spacing:-.3px}
+.tourCard p{margin:0 0 18px;color:#5d6a76;font-size:14px;line-height:1.5}
+.tourCard>div:last-child{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tourCard>div:last-child:has(> :only-child){justify-content:flex-end}
+.tourDots{display:flex;gap:5px}
+.tourDots i{width:6px;height:6px;border-radius:3px;background:var(--line);transition:width .2s}
+.tourDots .tourDotOn{width:18px;background:var(--accent)}
+.tourSkip{padding:10px 4px;color:#7d8994;font-size:14px;font-weight:600}
+.tourNext{min-width:112px;height:44px;padding:0 20px;border:0;border-radius:14px;background:var(--accent);color:#fff;font-size:15px;font-weight:800;white-space:nowrap;cursor:pointer}
+.tourRing{border-radius:22px;outline:3px solid var(--accent);outline-offset:0}
+.tourAgain{margin-top:18px}
+.tourCard>.tourDots{justify-content:flex-start}
