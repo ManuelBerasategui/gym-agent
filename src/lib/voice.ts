@@ -40,10 +40,10 @@ export function wordsToDigits(text: string): string {
 
 /** Palabras sueltas que identifican cada ejercicio al hablar ("banca", "jalón"...). */
 const ALIASES: Record<string, string[]> = {
-  "press banca": ["banca"], "jalon al pecho": ["jalon", "polea al pecho"], "press militar": ["militar"],
+  "press banca": ["banca", "press plano", "banco plano"], "jalon al pecho": ["jalon", "polea al pecho"], "press militar": ["militar"],
   "remo sentado": ["remo sentado"], "elevaciones laterales": ["laterales", "elevaciones"],
-  "triceps en polea": ["triceps"], "dominadas asistidas": ["dominadas"], "curl de biceps": ["biceps", "curl"],
-  "sentadilla": ["sentadilla"], "prensa": ["prensa"], "peso muerto rumano": ["peso muerto", "rumano"],
+  "triceps en polea": ["triceps"], "dominadas asistidas": ["dominadas asistidas"], "curl de biceps": ["biceps", "curl"],
+  "sentadilla": ["sentadilla"], "prensa": ["prensa"], "peso muerto rumano": ["rumano"],
   "curl femoral": ["femoral"], "elevacion de gemelos": ["gemelos"], "remo con mancuerna": ["remo con mancuerna"],
   "press inclinado con mancuernas": ["inclinado"], "press frances": ["frances"], "paja": ["pajaros"],
 };
@@ -54,7 +54,7 @@ export function matchExercise(utterance: string, session: Session) {
   for (const se of session.exercises) {
     const name = normalize(se.exercise.name);
     let score = u.includes(name) ? 10 : 0;
-    for (const alias of ALIASES[name] ?? []) if (u.includes(alias)) score = Math.max(score, 6);
+    for (const alias of [...(ALIASES[name] ?? []), ...(se.exercise.aliases ?? []).map(normalize)]) if (u.includes(alias)) score = Math.max(score, 7);
     for (const tok of name.split(" ").filter((x) => x.length > 3)) if (u.includes(tok)) score += 1;
     if (score > 0 && (!best || score > best.score)) best = { id: se.id, name: se.exercise.name, score };
   }
@@ -71,10 +71,17 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
   const m2 = text.match(new RegExp(`${num}\\s*(?:x|por)\\s*${num}`)); // "4 por 8"
   const mSets = text.match(new RegExp(`${num}\\s*series?`));
   const mReps = text.match(new RegExp(`${num}\\s*(?:repeticiones|repes|reps|rep)`));
+  const mDuration = text.match(new RegExp(`${num}\\s*(?:minutos?|mins?)\\b`));
   if (m1) { sets = Math.round(+m1[1]); reps = Math.round(+m1[2]); }
   else if (m2) { sets = Math.round(+m2[1]); reps = Math.round(+m2[2]); }
   else if (mSets) sets = Math.round(+mSets[1]);
   if (mReps) reps = Math.round(+mReps[1]);
+  const found = matchExercise(transcript, session);
+  const target = found ?? (fallbackExerciseId
+    ? { id: fallbackExerciseId, name: session.exercises.find((e) => e.id === fallbackExerciseId)?.exercise.name ?? "", score: 0 }
+    : null);
+  const planned = session.exercises.find((e) => e.id === target?.id);
+  if (planned?.exercise.modality === "cardio" && reps === null && mDuration) reps = Math.round(+mDuration[1]);
   // "12 con 160", "otra de 7 con 80": repeticiones y peso sin decir "repes" ni "kilos"
   if (reps === null) {
     const rc = text.match(new RegExp(`(?:^|\\s)(?:de\\s*)?(\\d+)\\s*con\\s*${num}`));
@@ -84,15 +91,10 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
   const mKg = text.match(new RegExp(`${num}\\s*(?:kilos?|kgs?|k\\b)`)) ?? text.match(new RegExp(`(?:con|de peso|usando)\\s*${num}`));
   if (mKg) weight = +mKg[1];
 
-  const found = matchExercise(transcript, session);
-  const target = found ?? (fallbackExerciseId
-    ? { id: fallbackExerciseId, name: session.exercises.find((e) => e.id === fallbackExerciseId)?.exercise.name ?? "", score: 0 }
-    : null);
-
   // Lo que no dijo, se completa con lo planeado para ese ejercicio.
-  const planned = session.exercises.find((e) => e.id === target?.id);
   const assumed: VoiceEntry["assumed"] = [];
   if (opts.assumeDefaults && planned && reps === null) { reps = planned.targetReps; assumed.push("reps"); }
+  if (target && (planned?.exercise.modality === "calisthenics" || planned?.exercise.modality === "cardio") && weight === null) weight = 0;
   if (opts.assumeDefaults && planned && weight === null) { weight = planned.targetWeightKg; assumed.push("weight"); }
 
   const missing: VoiceEntry["missing"] = [];
@@ -102,6 +104,7 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
   return {
     transcript, exerciseName: target?.name ?? null, sessionExerciseId: target?.id ?? null,
     sets: Math.max(1, Math.min(sets, 10)), reps, weightKg: weight, missing, assumed,
+    isWarmup: /\b(?:entrada en calor|calentamiento|serie de aproximacion)\b/.test(normalize(transcript)),
   };
 }
 
@@ -113,7 +116,7 @@ export async function logVoiceEntry(entry: VoiceEntry, feel?: Feel): Promise<{ s
   let last: Awaited<ReturnType<typeof logSet>> | null = null;
   const saved: SetLog[] = [];
   for (let i = 0; i < entry.sets; i++) {
-    last = await logSet({ sessionExerciseId: entry.sessionExerciseId, reps: entry.reps, weightKg: entry.weightKg, feel });
+    last = await logSet({ sessionExerciseId: entry.sessionExerciseId, reps: entry.reps, weightKg: entry.weightKg, feel, isWarmup: entry.isWarmup });
     saved.push(last.set);
   }
   const note = entry.assumed.length ? ` (asumí ${entry.reps} × ${String(entry.weightKg).replace(".", ",")} kg, lo planeado)` : "";

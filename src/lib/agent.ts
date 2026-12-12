@@ -15,13 +15,13 @@ export async function getHistory(days = 60): Promise<HistoryDay[]> {
   const since = ymd(new Date(Date.now() - days * 86400000));
   const { data, error } = await supabase
     .from("sessions")
-    .select("session_date, title, status, session_exercises(sets(reps, weight_kg))")
+    .select("session_date, title, status, session_exercises(sets(reps, weight_kg,is_warmup))")
     .gte("session_date", since)
     .order("session_date", { ascending: false });
   if (error) throw new Error(error.message);
   const byDate = new Map<string, HistoryDay>();
   for (const s of (data ?? []) as any[]) {
-    const sets = (s.session_exercises as any[]).flatMap((e) => e.sets as any[]);
+    const sets = (s.session_exercises as any[]).flatMap((e) => e.sets as any[]).filter((set) => !set.is_warmup);
     if (sets.length === 0) continue;
     const prev = byDate.get(s.session_date);
     const volume = sets.reduce((v, x) => v + Number(x.weight_kg) * x.reps, 0);

@@ -21,7 +21,14 @@ const ALIASES: Record<string, string[]> = {
   "Press inclinado con mancuernas": ["press inclinado", "inclinado con mancuernas", "banco inclinado"],
   "Sentadilla": ["sentadilla", "squat", "sentadillas"],
   "Prensa": ["prensa", "prensa 45", "prensa de piernas"],
-  "Peso muerto rumano": ["peso muerto rumano", "rumano", "peso muerto"],
+  "Peso muerto rumano": ["peso muerto rumano", "rumano"],
+  "Peso muerto": ["piso muerto", "peso muerto convencional", "deadlift"],
+  "Press inclinado con barra": ["press banca inclinado con barra", "inclinado con barra", "banco inclinado barra"],
+  "Flexiones de brazos": ["flexiones", "lagartijas", "push ups"],
+  "Dominadas": ["dominadas libres", "pull ups", "barra fija"],
+  "Elevación de piernas": ["elevaciones de piernas", "subida de piernas"],
+  "Correr": ["trote", "running", "salir a correr"],
+  "Bicicleta fija": ["bicicleta", "bici", "ciclismo"],
   "Curl femoral": ["curl femoral", "femoral", "camilla", "isquios"],
   "Elevación de gemelos": ["gemelos", "pantorrillas", "elevacion de talones"],
   "Jalón al pecho": ["jalon al pecho", "jalon", "polea al pecho", "dorsalera"],
@@ -82,8 +89,10 @@ export function parseRoutine(text: string): ParsedItem[] {
       if (words.length < 3) continue;
       name = words[0].toUpperCase() + words.slice(1);
     }
-    const sets = sr ? +sr[1] : onlySets ? +onlySets[1] : 3;
-    const reps = sr ? +sr[2] : 10;
+    const cardio = ["Correr", "Bicicleta fija"].includes(name ?? "");
+    const duration = cardio ? p.match(/(\d+)\s*(?:minutos?|mins?)\b/) : null;
+    const sets = cardio ? 1 : sr ? +sr[1] : onlySets ? +onlySets[1] : 3;
+    const reps = cardio ? (duration ? +duration[1] : 20) : sr ? +sr[2] : 10;
     if (sets < 1 || sets > 12 || reps < 1 || reps > 100) continue;
     out.push({ name: name.slice(0, 60), sets, reps, weightKg: kg ? +kg[1] : null, known: Boolean(known) });
   }
@@ -126,10 +135,15 @@ export async function getRoutine(key: TemplateKey): Promise<Routine> {
     getPrefs(),
   ]);
   const days = DAYS.filter((d) => prefs.plan[d] === key);
-  if (own) return { key, title: own.title, items: own.items as RoutineItem[], custom: true, days };
+  if (own) {
+    const items = own.items as RoutineItem[];
+    const { data: exerciseRows } = await supabase.from("exercises").select("id,modality,equipment").in("id", items.map((item) => item.exerciseId));
+    const metadata = new Map((exerciseRows ?? []).map((exercise: any) => [exercise.id, exercise]));
+    return { key, title: own.title, items: items.map((item) => ({ ...item, modality: item.modality ?? metadata.get(item.exerciseId)?.modality ?? "weights", equipment: item.equipment ?? metadata.get(item.exerciseId)?.equipment })), custom: true, days };
+  }
   const { data: exs } = await supabase.from("exercises").select("*").in("name", TEMPLATES[key].exercises);
   const items = TEMPLATES[key].exercises.map((n) => (exs ?? []).find((e: any) => e.name === n)).filter(Boolean)
-    .map((e: any) => ({ exerciseId: e.id, name: e.name, sets: e.default_sets, reps: e.default_reps, weightKg: Number(e.default_weight_kg) }));
+    .map((e: any) => ({ exerciseId: e.id, name: e.name, sets: e.default_sets, reps: e.default_reps, weightKg: Number(e.default_weight_kg), modality: e.modality ?? "weights", equipment: e.equipment }));
   return { key, title: TEMPLATES[key].title, items, custom: false, days };
 }
 
@@ -140,20 +154,20 @@ export async function getRoutines(): Promise<Routine[]> {
 /** Busca cada ejercicio en el catálogo; los que no existen se crean como ejercicios propios del usuario. */
 async function resolveExercises(items: ParsedItem[], key: TemplateKey): Promise<RoutineItem[]> {
   const uid = await ensureAuth();
-  const { data: exs, error } = await supabase.from("exercises").select("id, name");
+  const { data: exs, error } = await supabase.from("exercises").select("id, name, aliases, modality, equipment");
   if (error) throw new Error(error.message);
-  const find = (n: string) => (exs ?? []).find((e: any) => plain(e.name) === plain(n));
+  const find = (n: string) => (exs ?? []).find((e: any) => plain(e.name) === plain(n) || (e.aliases ?? []).some((alias: string) => plain(alias) === plain(n)));
   const missing = items.filter((i) => !find(i.name));
   if (missing.length) {
     const muscle = { push: "Pecho", pull: "Espalda", legs: "Piernas", full: "Cuerpo completo" }[key];
     const { data: added, error: e } = await supabase.from("exercises").insert(missing.map((m) => ({
       name: m.name, owner: uid, muscle_group: muscle, swap_group: `propio_${plain(m.name).replace(/\W+/g, "_")}`,
       default_sets: m.sets, default_reps: m.reps, default_weight_kg: m.weightKg ?? 0, rest_seconds: 90,
-    }))).select("id, name");
+    }))).select("id, name, aliases, modality, equipment");
     if (e) throw new Error(e.message);
     exs?.push(...(added ?? []));
   }
-  return items.map((i) => ({ exerciseId: find(i.name)!.id, name: find(i.name)!.name, sets: i.sets, reps: i.reps, weightKg: i.weightKg }));
+  return items.map((i) => ({ exerciseId: find(i.name)!.id, name: find(i.name)!.name, sets: i.sets, reps: i.reps, weightKg: i.weightKg, modality: find(i.name)!.modality ?? "weights", equipment: find(i.name)!.equipment }));
 }
 
 /**
@@ -172,6 +186,8 @@ export async function saveRoutine(key: TemplateKey, items: ParsedItem[], days: D
 
 /** Texto para mostrar una rutina: "Sentadilla 4×8 · 80 kg". */
 export function routineLine(i: RoutineItem): string {
+  if (i.modality === "cardio") return `${i.name} · ${i.reps} min`;
+  if (i.modality === "calisthenics") return `${i.name} ${i.sets}×${i.reps} · peso corporal`;
   return `${i.name} ${i.sets}×${i.reps}${i.weightKg ? ` · ${String(i.weightKg).replace(".", ",")} kg` : ""}`;
 }
 

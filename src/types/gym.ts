@@ -2,6 +2,7 @@
 // Unidades: pesos en kg, descansos en segundos.
 
 export type Feel = "easy" | "ok" | "hard";
+export type TrainingMode = "weights" | "calisthenics" | "cardio";
 
 export type Exercise = {
   id: string;
@@ -12,6 +13,9 @@ export type Exercise = {
   defaultReps: number;
   defaultWeightKg: number;
   restSeconds: number;
+  aliases?: string[];
+  modality?: "weights" | "calisthenics" | "cardio";
+  equipment?: string;
 };
 
 /** Una serie registrada. */
@@ -24,6 +28,7 @@ export type SetLog = {
   restSeconds: number | null;
   feel: Feel | null;
   createdAt: string; // ISO
+  isWarmup: boolean;
 };
 
 /** Un ejercicio dentro de la sesión de hoy (el "objetivo" + lo ya hecho). */
@@ -60,6 +65,7 @@ export type LogSetInput = {
   weightKg: number;
   restSeconds?: number;
   feel?: Feel;
+  isWarmup?: boolean;
 };
 
 export type SessionSummary = {
@@ -71,9 +77,12 @@ export type SessionSummary = {
     name: string;
     sets: number;
     bestWeightKg: number;
+    bestReps: number;
     previousWeightKg: number | null;
     improved: boolean;
     nextStartWeightKg: number;
+    nextTargetReps: number;
+    modality?: Exercise["modality"];
   }[];
   message: string;
 };
@@ -96,6 +105,7 @@ export type CoachContext = {
     targetReps: number;
     targetWeightKg: number;
     restSeconds: number;
+    modality?: TrainingMode;
   };
   lastSet?: { reps: number; weightKg: number; feel: Feel | null };
   previous: { weightKg: number; reps: number } | null;
@@ -122,7 +132,7 @@ export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type TemplateKey = "push" | "pull" | "legs" | "full";
 
 /** Un ejercicio de una rutina guardada. weightKg null = todavía no sabemos con cuánto. */
-export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null };
+export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null; modality?: TrainingMode; equipment?: string };
 export type Routine = { key: TemplateKey; title: string; items: RoutineItem[]; custom: boolean; days: DayKey[] };
 
 /** Encuesta inicial. */
@@ -132,6 +142,7 @@ export type UserProfile = {
   daysPerWeek: number | null;
   heightCm: number | null;
   weightKg: number | null;
+  trainingModes?: TrainingMode[];
 };
 
 export type UserPrefs = {
@@ -173,6 +184,7 @@ export type VoiceEntry = {
   missing: ("exercise" | "reps" | "weight")[];
   /** Datos que el usuario no dijo y se completaron con lo planeado (la UI puede avisar "asumí 10 × 16 kg"). */
   assumed: ("reps" | "weight")[];
+  isWarmup?: boolean;
 };
 
 // ---------- Historial, calendario y arranque del agente ----------

@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { ensureAuth, loadSession, swapExercise, finishSession } from "@/lib/gym";
+import { ensureAuth, loadSession, swapExercise, finishSession, addExerciseToSession } from "@/lib/gym";
 import { findTodaySession } from "@/lib/plan";
 import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
 import { setPrefs } from "@/lib/plan";
@@ -69,6 +69,15 @@ async function storeRoutine(key: TemplateKey, items: ParsedRoutineItem[], days: 
 export async function chatTurn(userText: string, state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   const { session, brief } = ctx;
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const plannedItems = parseRoutine(userText);
+  const saysPlanExercise = !/\bmanana\b/.test(t) && !/(hice|termine|complete|ya fueron|meti)/.test(t)
+    && /(quiero hacer|voy a|vamos a|sumame|meteme|agregame|agrega|inclui|arranco con|empiezo con)/.test(t);
+  if (saysPlanExercise && plannedItems.length) {
+    const item = plannedItems[0];
+    const updated = await addExerciseToSession(session?.id ?? null, item.name, item.sets, item.reps, item.weightKg ?? undefined);
+    const verb = updated.added ? "Sumé" : "Actualicé";
+    return { reply: `${verb} ${updated.name} en la rutina de hoy: ${item.sets} series de ${item.reps}${item.weightKg !== null ? ` con ${kg(item.weightKg)} kg` : ""}. Todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session: updated.session };
+  }
   const isAnswer = /\d/.test(wordsToDigits(userText)) || /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t) || state.asking === "exercise";
   const wantsFinish = /(termine|terminamos|listo por hoy|cerrar|fin del entreno|ya esta)/.test(t) && !/\d|series?/.test(wordsToDigits(userText));
   const isNewTopic = wantsFinish || /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);

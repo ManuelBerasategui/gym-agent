@@ -25,6 +25,16 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
     };
   }
 
+  if (current.modality === "calisthenics") {
+    if (feel === "easy") return { message: `Bien. Probá una repetición más la próxima serie: ${current.targetReps + 1}.`, next: { weightKg: 0, reps: current.targetReps + 1, restSeconds: Math.max(45, current.restSeconds - 10) }, source: "rules" };
+    if (feel === "hard" || missedReps) return { message: `Bajamos a ${Math.max(1, current.targetReps - 1)} repeticiones para mantener una buena técnica.`, next: { weightKg: 0, reps: Math.max(1, current.targetReps - 1), restSeconds: current.restSeconds + 20 }, source: "rules" };
+    return { message: `Bien. Mantenemos ${current.targetReps} repeticiones.`, next: { weightKg: 0, reps: current.targetReps, restSeconds: current.restSeconds }, source: "rules" };
+  }
+
+  if (current.modality === "cardio") {
+    return { message: `${reps} minutos anotados. Cuando quieras, podés cerrar la actividad.`, next: { weightKg: 0, reps: current.targetReps, restSeconds: 0 }, source: "rules" };
+  }
+
   if (feel === "hard" || missedReps) {
     const w = round(weight - step(weight));
     return {

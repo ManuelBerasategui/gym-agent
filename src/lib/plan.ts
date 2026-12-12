@@ -46,6 +46,7 @@ const toPrefs = (r: any): UserPrefs => ({
     daysPerWeek: r.days_per_week ?? null,
     heightCm: r.height_cm === null || r.height_cm === undefined ? null : Number(r.height_cm),
     weightKg: r.weight_kg === null || r.weight_kg === undefined ? null : Number(r.weight_kg),
+    trainingModes: r.training_modes ?? ["weights"],
   },
 });
 
@@ -88,6 +89,7 @@ export async function saveProfile(p: Partial<UserProfile>): Promise<UserPrefs> {
   if (p.daysPerWeek !== undefined) patch.days_per_week = p.daysPerWeek;
   if (p.heightCm !== undefined) patch.height_cm = p.heightCm;
   if (p.weightKg !== undefined) patch.weight_kg = p.weightKg;
+  if (p.trainingModes !== undefined) patch.training_modes = p.trainingModes;
   const { data, error } = await supabase.from("user_prefs").update(patch).eq("user_id", await ensureAuth()).select().single();
   if (error || !data) throw new Error(error?.message ?? "No se pudo guardar el perfil");
   return toPrefs(data);
@@ -139,6 +141,10 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   const history = await loadPrevious("");
   const suggestions: ExerciseSuggestion[] = routine.items.map((it): ExerciseSuggestion => {
     const prev = history.get(it.exerciseId);
+    if (it.weightKg === 0) {
+      const activity = prefs.profile.trainingModes?.includes("cardio") ? "Contame cuántos minutos hiciste." : "Contame cuántas repeticiones hiciste.";
+      return { exerciseName: it.name, lastWeightKg: null, suggestedWeightKg: 0, text: `${it.name}: ${it.reps} ${prefs.profile.trainingModes?.includes("cardio") ? "minutos" : "repeticiones"}. ${activity}` };
+    }
     if (!prev) {
       const w = it.weightKg ?? 0;
       return { exerciseName: it.name, lastWeightKg: null, suggestedWeightKg: w,

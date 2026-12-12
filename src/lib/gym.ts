@@ -56,6 +56,9 @@ const toExercise = (r: any): Exercise => ({
   defaultReps: r.default_reps,
   defaultWeightKg: Number(r.default_weight_kg),
   restSeconds: r.rest_seconds,
+  aliases: r.aliases ?? [],
+  modality: r.modality ?? "weights",
+  equipment: r.equipment ?? "free_weight",
 });
 
 const toSet = (r: any): SetLog => ({
@@ -67,6 +70,7 @@ const toSet = (r: any): SetLog => ({
   restSeconds: r.rest_seconds,
   feel: r.feel,
   createdAt: r.created_at,
+  isWarmup: Boolean(r.is_warmup),
 });
 
 const toSessionExercise = (r: any, previous: SessionExercise["previous"]): SessionExercise => ({
@@ -78,7 +82,7 @@ const toSessionExercise = (r: any, previous: SessionExercise["previous"]): Sessi
   targetReps: r.target_reps,
   targetWeightKg: Number(r.target_weight_kg),
   restSeconds: r.rest_seconds,
-  sets: (r.sets ?? []).map(toSet).sort((a: SetLog, b: SetLog) => a.setNumber - b.setNumber),
+  sets: (r.sets ?? []).filter((set: any) => !set.is_warmup).map(toSet).sort((a: SetLog, b: SetLog) => a.setNumber - b.setNumber),
   previous,
 });
 
@@ -90,6 +94,7 @@ export async function loadPrevious(sessionId: string): Promise<Map<string, { wei
     .from("sets")
     .select("reps, weight_kg, created_at, session_exercises!inner(exercise_id, session_id)")
     .order("created_at", { ascending: false })
+    .eq("is_warmup", false)
     .limit(300);
   if (error) throw new Error(error.message);
   const map = new Map<string, { weightKg: number; reps: number }>();
@@ -151,6 +156,7 @@ export function buildCoachContext(session: Session, sessionExerciseId: string, l
       targetReps: cur.targetReps,
       targetWeightKg: cur.targetWeightKg,
       restSeconds: cur.restSeconds,
+      modality: cur.exercise.modality ?? "weights",
     },
     lastSet: lastSet ? { reps: lastSet.reps, weightKg: lastSet.weightKg, feel: lastSet.feel } : undefined,
     previous: cur.previous,
@@ -168,11 +174,11 @@ export async function logSet(input: LogSetInput): Promise<{ set: SetLog; decisio
   await ensureAuth();
   const { data: se, error: seErr } = await supabase
     .from("session_exercises")
-    .select("session_id, sets(set_number)")
+    .select("session_id, sets(set_number,is_warmup)")
     .eq("id", input.sessionExerciseId)
     .single();
   if (seErr || !se) throw new Error(seErr?.message ?? "Ejercicio de sesión no encontrado");
-  const setNumber = ((se as any).sets as any[]).length + 1;
+  const setNumber = ((se as any).sets as any[]).filter((set) => !set.is_warmup).length + 1;
 
   const { data: row, error } = await supabase
     .from("sets")
@@ -183,6 +189,7 @@ export async function logSet(input: LogSetInput): Promise<{ set: SetLog; decisio
       weight_kg: input.weightKg,
       rest_seconds: input.restSeconds ?? null,
       feel: (input.feel ?? null) as Feel | null,
+      is_warmup: input.isWarmup ?? false,
     })
     .select()
     .single();
@@ -190,17 +197,20 @@ export async function logSet(input: LogSetInput): Promise<{ set: SetLog; decisio
   const set = toSet(row);
 
   const session = await loadSession((se as any).session_id);
-  const decision = await askCoach({ kind: "after_set", context: buildCoachContext(session, input.sessionExerciseId, set) });
+  const decision: CoachResponse = input.isWarmup
+    ? { message: "Entrada en calor anotada.", source: "rules" }
+    : await askCoach({ kind: "after_set", context: buildCoachContext(session, input.sessionExerciseId, set) });
 
   // Persistimos el ajuste como objetivo de la próxima serie.
   if (decision.next) {
     await supabase
       .from("session_exercises")
-      .update({ target_weight_kg: decision.next.weightKg, rest_seconds: decision.next.restSeconds })
+      .update({ target_weight_kg: decision.next.weightKg, target_reps: decision.next.reps, rest_seconds: decision.next.restSeconds })
       .eq("id", input.sessionExerciseId);
     const cur = session.exercises.find((e) => e.id === input.sessionExerciseId);
     if (cur) {
       cur.targetWeightKg = decision.next.weightKg;
+      cur.targetReps = decision.next.reps;
       cur.restSeconds = decision.next.restSeconds;
     }
   }
@@ -248,6 +258,58 @@ export async function swapExercise(sessionExerciseId: string): Promise<{ session
   return { session, message: `${current.name} ocupada. Hacé ${replacement.name}: mismo músculo, sin esperar.` };
 }
 
+/** Agrega un ejercicio nuevo a la sesión o ajusta el objetivo si ya estaba cargado. */
+export async function addExerciseToSession(sessionId: string | null, query: string, targetSets = 3, targetReps = 10, weightKg?: number): Promise<{ session: Session; name: string; added: boolean }> {
+  const uid = await ensureAuth();
+  let activeSessionId = sessionId;
+  if (!activeSessionId) {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+    const { data: existing } = await supabase.from("sessions").select("id").eq("user_id", uid).eq("session_date", today).eq("status", "active").order("started_at", { ascending: false }).limit(1).maybeSingle();
+    if (existing) activeSessionId = existing.id;
+    else {
+      const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title: "Entrenamiento libre" }).select("id").single();
+      if (error || !data) throw new Error(error?.message ?? "No se pudo crear el entrenamiento");
+      activeSessionId = data.id;
+    }
+  }
+  if (!activeSessionId) throw new Error("No se pudo encontrar la sesión de hoy.");
+  const resolvedSessionId = activeSessionId;
+  const normalized = (value: string) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const sought = normalized(query);
+  const { data: catalog, error } = await supabase.from("exercises").select("*").order("name");
+  if (error) throw new Error(error.message);
+  const tokens = sought.split(/\s+/).filter((token) => token.length > 2);
+  const scored = (catalog ?? []).map((item: any) => {
+    const candidates = [item.name, ...(item.aliases ?? [])].map(normalized);
+    const exact = candidates.some((candidate) => candidate === sought || candidate.includes(sought) || sought.includes(candidate));
+    const bestTokenMatch = Math.max(0, ...candidates.map((candidate) => tokens.filter((token) => candidate.includes(token)).length));
+    return { item, score: exact ? 100 : bestTokenMatch };
+  }).sort((a, b) => b.score - a.score);
+  const match = scored[0];
+  if (!match || match.score < (tokens.length > 1 ? 2 : 1)) throw new Error(`No encontré "${query}" en los ejercicios disponibles.`);
+  const exercise = match.item;
+  const { data: rows, error: sessionError } = await supabase.from("session_exercises").select("id, exercise_id, position, target_sets, sets(set_number,is_warmup)").eq("session_id", resolvedSessionId).order("position");
+  if (sessionError) throw new Error(sessionError.message);
+  const current = rows?.find((row: any) => row.exercise_id === exercise.id) as any;
+  if (current) {
+    const completed = (current.sets ?? []).filter((set: any) => !set.is_warmup).length;
+    const patch: Record<string, number> = { target_sets: Math.max(completed, Math.min(12, Math.max(1, targetSets))), target_reps: Math.min(100, Math.max(1, targetReps)) };
+    if (weightKg !== undefined) patch.target_weight_kg = Math.max(0, weightKg);
+    const { error: updateError } = await supabase.from("session_exercises").update(patch).eq("id", current.id);
+    if (updateError) throw new Error(updateError.message);
+    return { session: await loadSession(resolvedSessionId), name: exercise.name, added: false };
+  }
+  const history = await loadPrevious(resolvedSessionId);
+  const { error: insertError } = await supabase.from("session_exercises").insert({
+    session_id: resolvedSessionId, user_id: uid, exercise_id: exercise.id,
+    position: Math.max(0, ...(rows ?? []).map((row: any) => Number(row.position))) + 1,
+    target_sets: Math.min(12, Math.max(1, targetSets)), target_reps: Math.min(100, Math.max(1, targetReps)),
+    target_weight_kg: weightKg ?? history.get(exercise.id)?.weightKg ?? Number(exercise.default_weight_kg), rest_seconds: exercise.rest_seconds,
+  });
+  if (insertError) throw new Error(insertError.message);
+  return { session: await loadSession(resolvedSessionId), name: exercise.name, added: true };
+}
+
 /** Cierra la sesión y devuelve el resumen + peso de partida para la próxima vez. */
 export async function finishSession(sessionId: string): Promise<SessionSummary> {
   await ensureAuth();
@@ -265,9 +327,12 @@ export async function finishSession(sessionId: string): Promise<SessionSummary> 
       name: e.exercise.name,
       sets: e.sets.length,
       bestWeightKg: best,
+      bestReps: Math.max(...e.sets.map((s) => s.reps)),
       previousWeightKg: e.previous?.weightKg ?? null,
       improved: e.previous ? best > e.previous.weightKg : false,
       nextStartWeightKg: last.feel === "hard" ? last.weightKg : e.targetWeightKg,
+      nextTargetReps: e.targetReps,
+      modality: e.exercise.modality ?? "weights",
     };
   });
   const totalSets = done.reduce((n, e) => n + e.sets.length, 0);

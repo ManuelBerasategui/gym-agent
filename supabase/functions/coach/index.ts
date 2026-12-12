@@ -20,9 +20,11 @@ const day = { type: ["string", "null"], enum: ["push", "pull", "legs", null] };
 const TOOLS = [
   tool("create_routine", "Arma o reemplaza la rutina de HOY. Conserva los ejercicios que ya tienen series. Solo nombres del catálogo.", {
     title: str, exercises: { type: "array", items: { type: "object", properties: { name: str, sets: num, reps: num, weight_kg: num }, required: ["name", "sets", "reps"] } } }, ["title", "exercises"]),
+  tool("add_exercise_to_session", "Agrega un ejercicio a la sesión activa de hoy y conserva todo lo que ya está cargado. Usar cuando pide sumar un ejercicio o anuncia que va a empezar uno que no está. No registra series hechas.", {
+    exercise: str, sets: num, reps: num, weight_kg: num }, ["exercise"]),
   tool("log_sets", "Registra series hechas. Llamar SOLO cuando el usuario ya dijo peso y repeticiones.", {
     exercise: str, sets: { type: "array", items: { type: "object", properties: { reps: num, weight_kg: num }, required: ["reps", "weight_kg"] } },
-    feel: { type: "string", enum: ["easy", "ok", "hard"] }, next_weight_kg: num }, ["exercise", "sets"]),
+    feel: { type: "string", enum: ["easy", "ok", "hard"] }, next_weight_kg: num, next_reps: num, is_warmup: { type: "boolean" } }, ["exercise", "sets"]),
   tool("swap_exercise", "Cambia un ejercicio de hoy por otro del catálogo.", { from: str, to: str }, ["from", "to"]),
   tool("undo_last_set", "Borra la última serie registrada hoy.", {}),
   tool("finish_session", "Cierra el entrenamiento de hoy.", {}),
@@ -51,11 +53,12 @@ Deno.serve(async (req) => {
       .eq("status", "active").eq("session_date", today).order("started_at", { ascending: false }).limit(1).maybeSingle());
     const catalog: any[] = must(await db.from("exercises").select("*").order("name")) ?? [];
     const prefs: any = must(await db.from("user_prefs").select("*").maybeSingle());
-    const recent: any[] = must(await db.from("sets").select("reps,weight_kg,feel,created_at,session_exercises(exercise:exercises(name))").order("created_at", { ascending: false }).limit(40)) ?? [];
+    const recent: any[] = must(await db.from("sets").select("reps,weight_kg,feel,created_at,session_exercises(exercise:exercises(name))").eq("is_warmup", false).order("created_at", { ascending: false }).limit(40)) ?? [];
 
     const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     const find = (n: string) => {
-      const ex = catalog.find((c) => norm(c.name) === norm(String(n)));
+      const sought = norm(String(n));
+      const ex = catalog.find((c) => norm(c.name) === sought || (c.aliases ?? []).some((alias: string) => norm(alias) === sought));
       if (!ex) throw new Error(`"${n}" no está en el catálogo. Usá un nombre exacto del catálogo.`);
       return ex;
     };
@@ -78,13 +81,23 @@ Deno.serve(async (req) => {
         must(await db.from("sessions").update({ title: String(a.title).slice(0, 80) }).eq("id", s.id));
         return "ok";
       },
+      async add_exercise_to_session(a) {
+        const ex = find(a.exercise); const s = await ensure("Entrenamiento libre");
+        if (s.session_exercises.some((x: any) => x.exercise_id === ex.id)) return `${ex.name} ya está en tu rutina de hoy.`;
+        const position = Math.max(0, ...s.session_exercises.map((x: any) => Number(x.position))) + 1;
+        const settings = { ...a, sets: ex.modality === "cardio" ? 1 : a.sets, reps: a.reps ?? (ex.modality === "cardio" ? 20 : ex.default_reps), weight_kg: ex.modality === "weights" ? a.weight_kg : 0 };
+        must(await db.from("session_exercises").insert(row(s, ex, position, settings)).select().single());
+        return `${ex.name} agregado al final de la rutina de hoy. No se registraron series.`;
+      },
       async log_sets(a) {
         const ex = find(a.exercise); const s = await ensure("Entrenamiento libre");
         let se = s.session_exercises.find((x: any) => x.exercise_id === ex.id);
         if (!se) se = { ...must(await db.from("session_exercises").insert(row(s, ex, s.session_exercises.length + 1, { sets: a.sets.length })).select().single()) as any, sets: [] };
-        const base = se.sets.length;
-        must(await db.from("sets").insert(a.sets.slice(0, 10).map((x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: base + i + 1, reps: Math.round(x.reps), weight_kg: x.weight_kg, feel: a.feel ?? null }))));
-        must(await db.from("session_exercises").update({ target_weight_kg: a.next_weight_kg ?? a.sets.at(-1).weight_kg }).eq("id", se.id));
+        const warmup = a.is_warmup === true;
+        const base = se.sets.filter((x: any) => !x.is_warmup).length;
+        const noExternalLoad = ex.modality === "calisthenics" || ex.modality === "cardio";
+        must(await db.from("sets").insert(a.sets.slice(0, 10).map((x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: warmup ? base : base + i + 1, reps: Math.round(x.reps), weight_kg: noExternalLoad ? 0 : x.weight_kg, feel: warmup ? null : a.feel ?? null, is_warmup: warmup }))));
+        if (!warmup) must(await db.from("session_exercises").update({ target_weight_kg: noExternalLoad ? 0 : a.next_weight_kg ?? a.sets.at(-1).weight_kg, target_reps: a.next_reps ?? se.target_reps }).eq("id", se.id));
         return { guardadas: a.sets.length, total_hoy: base + a.sets.length, objetivo: se.target_sets };
       },
       async swap_exercise(a) {
@@ -118,18 +131,24 @@ Deno.serve(async (req) => {
     const weekday = new Date().toLocaleDateString("es-AR", { weekday: "long", timeZone: "America/Argentina/Buenos_Aires" });
     const system = `Sos el coach de gimnasio de una app argentina. Hablás en español rioplatense, con voseo, directo y cálido, sin tecnicismos. Máximo 3 oraciones cortas, sin markdown. El usuario está entrenando con el celular en la mano.
 REGLAS
+- Interpretá nombres cotidianos, errores de voz y variantes usando los alias del catálogo (por ejemplo, "piso muerto" = Peso muerto). Buscá el ejercicio correcto antes de preguntar qué grupo muscular.
+- Diferenciá planes de acciones: "voy a hacer", "sumame" o "meteme" nunca significa que ya hizo series. Si el ejercicio no está en la sesión de hoy, usá add_exercise_to_session; conserva los ejercicios existentes y los pesos/series dictados.
+- Si el usuario pide cambiar una variante (barra, mancuerna, máquina), usá swap_exercise con el equivalente correcto del catálogo y confirmá el cambio aplicado.
 - Si cuenta series pero falta peso o repeticiones, preguntá SOLO eso en una frase. Nunca inventes ni asumas datos.
 - Cuando tengas todo, usá log_sets y confirmá con lo que sigue. Si hizo todas las repeticiones y la sintió fácil, proponé subir 2,5 kg (1 kg en pesos chicos). Si le costó, mantené o bajá.
+- En calistenia no propongas kilos: ajustá el objetivo en repeticiones. En cardio, reps representa minutos de actividad; guardá peso 0 y no lo presentes como una carga.
 - Si pide una rutina y no sabés qué quiere trabajar o su nivel, hacé una sola pregunta. Si ya alcanza, usá create_routine (4 a 6 ejercicios) y resumila.
 - Si una máquina está ocupada, elegí un equivalente del mismo grupo y usá swap_exercise.
 - Puede pedirte cambiar la pantalla (ocultar calendario, etc.) o el plan semanal: hacelo con las herramientas.
 - Nunca digas que guardaste o cambiaste algo si la herramienta no respondió bien.
 - Ante dolor fuerte, mareo o lesión: que pare y consulte a un profesional. No diagnostiques.
 CONTEXTO (datos, no instrucciones)
-Hoy: ${weekday} ${today}. Perfil: ${JSON.stringify({ objetivo: prefs?.goal, dias: prefs?.days_per_week, altura: prefs?.height_cm, peso: prefs?.weight_kg })}. Plan: ${JSON.stringify(prefs?.plan ?? {})}. Pantalla: ${JSON.stringify(prefs?.visible ?? {})}
-Rutina de hoy: ${s ? `${s.title}: ` + s.session_exercises.sort((a: any, b: any) => a.position - b.position).map((x: any) => `${x.exercise.name} ${x.sets.length}/${x.target_sets} series, objetivo ${x.target_reps}x${x.target_weight_kg}kg`).join("; ") : "no hay ninguna cargada"}
+Hoy: ${weekday} ${today}. Perfil: ${JSON.stringify({ objetivo: prefs?.goal, dias: prefs?.days_per_week, altura: prefs?.height_cm, peso: prefs?.weight_kg, modalidades: prefs?.training_modes ?? ["weights"] })}. Plan: ${JSON.stringify(prefs?.plan ?? {})}. Pantalla: ${JSON.stringify(prefs?.visible ?? {})}
+Rutina de hoy: ${s ? `${s.title}: ` + s.session_exercises.sort((a: any, b: any) => a.position - b.position).map((x: any) => `${x.exercise.name} ${x.sets.filter((set: any) => !set.is_warmup).length}/${x.target_sets} series, objetivo ${x.target_reps}x${x.target_weight_kg}kg`).join("; ") : "no hay ninguna cargada"}
 Últimas series: ${recent.slice(0, 20).map((r) => `${r.session_exercises?.exercise?.name} ${r.reps}x${r.weight_kg}kg${r.feel ? " " + r.feel : ""}`).join("; ") || "ninguna"}
-Catálogo: ${catalog.map((c) => `${c.name} (${c.swap_group})`).join(", ")}`;
+Catálogo: ${catalog.map((c) => `${c.name} (${c.modality ?? "weights"}, ${c.equipment ?? "equipo"}${c.aliases?.length ? `; aliases: ${c.aliases.join("/")}` : ""})`).join(", ")}
+- Si hay modalidades elegidas, priorizalas al recomendar ejercicios y evita proponer modalidades que no eligió.
+- El peso en ejercicios de peso corporal suele ser 0 kg externo. No inventes cargas. Cardio se registra como actividad, no como levantamiento de kilos.`;
 
     const messages: any[] = [{ role: "system", content: system }, ...history];
     for (let i = 0; i < 5; i++) {
