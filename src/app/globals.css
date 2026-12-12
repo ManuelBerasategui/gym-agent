@@ -537,3 +537,8 @@ body:has(.phone-app) { background: #e8edf4; }
 .survey-counter { color:#83909b; }
 .preferences-content h1,.history-content h1,.calendar-title-row h1,.survey-content h1 { color:#1c2630; }
 @media (min-width:760px) { body:has(.phone-app)::before { display:none; } }
+.bottom-nav button { flex:1; min-width:0; height:48px; justify-content:center; padding:0; }
+.bottom-nav button span { width:39px; height:39px; border-radius:14px; }
+.bottom-nav button svg { display:block; width:23px; height:23px; }
+.bottom-nav button.active span { background:#263b34; }
+.bottom-nav button:focus-visible { outline:2px solid #36d889; outline-offset:2px; border-radius:15px; }
