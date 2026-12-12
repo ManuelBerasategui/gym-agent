@@ -57,11 +57,17 @@ export default function AccountAccess() {
         setPendingLink(false); setPassword("");
         setNotice("Listo. Tu cuenta quedó guardada en este dispositivo y en Supabase.");
       } else if (mode === "account") {
+        // Email y contraseña juntos: si Supabase no pide confirmar el email, la cuenta queda lista al instante.
         const { data, error: linkError } = await supabase.auth.updateUser(
-          { email: email.trim() },
+          { email: email.trim(), password },
           { emailRedirectTo: window.location.origin },
         );
         if (linkError) throw linkError;
+        if (data.user?.email?.toLowerCase() === email.trim().toLowerCase()) {
+          setUser(data.user as AuthUser); setPassword("");
+          setNotice("Listo, tu cuenta quedó creada. Este celular te va a recordar.");
+          return;
+        }
         window.localStorage.setItem(PENDING_LINK_KEY, "1");
         setPendingLink(true);
         if (data.user) setUser(data.user as AuthUser);
@@ -105,7 +111,7 @@ export default function AccountAccess() {
     {pendingLink && !needsPassword && <p className={styles.notice}>Revisá tu email y confirmalo desde este celular. Después volvé acá para elegir la contraseña.</p>}
     {!(pendingLink && !needsPassword) && <form className={styles.form} onSubmit={submit}>
       {!needsPassword && <label>Email<input type="email" autoComplete="email" inputMode="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="vos@correo.com" /></label>}
-      {(mode === "sign-in" || needsPassword) && <label>Contraseña<input type="password" autoComplete={needsPassword ? "new-password" : "current-password"} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Al menos 8 caracteres" /></label>}
+      {(mode === "sign-in" || mode === "account" || needsPassword) && <label>Contraseña<input type="password" autoComplete={needsPassword || mode === "account" ? "new-password" : "current-password"} minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Al menos 6 caracteres" /></label>}
       <button className={styles.primary} disabled={busy}>{busy ? "Un segundo…" : needsPassword ? mode === "new-password" ? "Actualizar contraseña" : "Guardar contraseña" : mode === "account" ? "Crear cuenta" : "Ingresar"}</button>
       {mode === "sign-in" && <button type="button" className={styles.link} disabled={busy} onClick={() => void resetPassword()}>Olvidé mi contraseña</button>}
     </form>}

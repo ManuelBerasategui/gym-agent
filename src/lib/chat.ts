@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, finishSession } from "@/lib/gym";
-import { createRoutine, findTodaySession, TEMPLATES } from "@/lib/plan";
+import { findTodaySession } from "@/lib/plan";
 import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
 import { setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
@@ -70,7 +70,13 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   const { session, brief } = ctx;
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const isAnswer = /\d/.test(wordsToDigits(userText)) || /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t) || state.asking === "exercise";
-  const isNewTopic = /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);
+  const wantsFinish = /(termine|terminamos|listo por hoy|cerrar|fin del entreno|ya esta)/.test(t) && !/\d|series?/.test(wordsToDigits(userText));
+  const isNewTopic = wantsFinish || /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);
+  // Sin ejercicio nombrado, se sigue con el último que anotó ("otra de 7 con 80").
+  if (session) {
+    const last = session.exercises.flatMap((e) => e.sets.map((s) => ({ e, at: s.createdAt }))).sort((a, b) => b.at.localeCompare(a.at))[0];
+    if (last && last.e.sets.length < last.e.targetSets) ctx = { ...ctx, currentExerciseId: last.e.id };
+  }
 
   // Rutina dictada: "mañana piernas: sentadilla 4x8 con 80, prensa 4x12..."
   if (state.asking === "routine_group" && state.routineDraft) {
@@ -199,6 +205,11 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
     }
   }
 
+  // "otra igual", "una más igual", "lo mismo": repite la última serie que anotó
+  if (/(otra (igual|mas|serie|asi)|una mas|lo mismo|igual que (antes|la anterior)|repeti)/.test(t) && !/\d/.test(wordsToDigits(userText))) {
+    const last = session.exercises.flatMap((e) => e.sets.map((x) => ({ e, x }))).sort((a, b) => b.x.createdAt.localeCompare(a.x.createdAt))[0];
+    if (last) return finishEntry({ transcript: userText, exerciseName: last.e.exercise.name, sessionExerciseId: last.e.id, sets: 1, reps: last.x.reps, weightKg: last.x.weightKg, missing: [], assumed: [] }, session);
+  }
   const intent = interpretVoice(userText, session, ctx.currentExerciseId);
   if (intent.type === "busy_machine") {
     const cur = session.exercises.find((e) => e.id === ctx.currentExerciseId) ?? session.exercises.find((e) => e.sets.length < e.targetSets);
@@ -225,7 +236,6 @@ async function finishEntry(entry: VoiceEntry, session: Session): Promise<ChatRes
   return { reply: `Anotado: ${plural} de ${entry.exerciseName}, ${entry.reps} × ${kg(entry.weightKg!)} kg. ${r.message}`, state: EMPTY_CHAT, session: r.session };
 }
 
-const FULL_BODY = { title: "Cuerpo completo", exercises: ["Prensa", "Press de pecho en máquina", "Jalón al pecho", "Press de hombros en máquina", "Curl femoral"] };
 
 /** Respaldo sin LLM: rutinas y preguntas típicas. null = no es un pedido general. */
 async function generalReply(t: string, session: Session | null): Promise<ChatResult | null> {
@@ -241,12 +251,12 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
     && /(quier|quisiera|hacer|hoy|vamos|prefier|mejor|cambi|dame|toca|prepar|tengo ganas)/.test(t) && !/(curl|press|polea|maquina|elevaci|extension)/.test(t);
   const bare = /^(pecho|hombros?|triceps|espalda|biceps|piernas?|cuerpo completo|full body|todo)[.! ]*$/.test(t);
   if (!isLog && !/que toca|rutina de hoy/.test(t) && (wants || bare || asksMuscle)) {
-    const tpl = /(piern|gluteo|cuadriceps)/.test(t) ? TEMPLATES.legs : /(espalda|biceps)/.test(t) ? TEMPLATES.pull : /(pecho|hombro|triceps)/.test(t) ? TEMPLATES.push
-      : /(cuerpo completo|full|todo|principiante|empezar|primera|simple)/.test(t) ? FULL_BODY : null;
-    if (!tpl) return say("Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?");
-    const s = await createRoutine(tpl.title, tpl.exercises);
+    const key: TemplateKey | null = /(piern|gluteo|cuadriceps)/.test(t) ? "legs" : /(espalda|biceps)/.test(t) ? "pull" : /(pecho|hombro|triceps)/.test(t) ? "push"
+      : /(cuerpo completo|full|todo|principiante|empezar|primera|simple)/.test(t) ? "full" : null;
+    if (!key) return say("Dale. ¿Qué querés trabajar: pecho, espalda, piernas o cuerpo completo?");
+    const s = await routineToToday(key);
     const first = s.exercises.find((e) => e.sets.length < e.targetSets);
-    return say(`Listo, te armé ${tpl.title.toLowerCase()}: ${tpl.exercises.join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
+    return say(`Listo, hoy ${GROUP_NAMES[key]}: ${s.exercises.map((e) => e.exercise.name).join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
   }
   return null;
 }

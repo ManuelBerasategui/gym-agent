@@ -75,6 +75,11 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
   else if (m2) { sets = Math.round(+m2[1]); reps = Math.round(+m2[2]); }
   else if (mSets) sets = Math.round(+mSets[1]);
   if (mReps) reps = Math.round(+mReps[1]);
+  // "12 con 160", "otra de 7 con 80": repeticiones y peso sin decir "repes" ni "kilos"
+  if (reps === null) {
+    const rc = text.match(new RegExp(`(?:^|\\s)(?:de\\s*)?(\\d+)\\s*con\\s*${num}`));
+    if (rc && +rc[1] <= 50) { reps = Math.round(+rc[1]); if (weight === null) weight = +rc[2]; }
+  }
 
   const mKg = text.match(new RegExp(`${num}\\s*(?:kilos?|kgs?|k\\b)`)) ?? text.match(new RegExp(`(?:con|de peso|usando)\\s*${num}`));
   if (mKg) weight = +mKg[1];
