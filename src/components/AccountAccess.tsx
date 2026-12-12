@@ -99,7 +99,7 @@ export default function AccountAccess() {
   if (!ready) return <section className={styles.card}><p className={styles.muted}>Revisando tu cuenta…</p></section>;
 
   if (user && !user.is_anonymous && !pendingLink) return <section className={styles.card} aria-label="Cuenta">
-    <div className={styles.heading}><span className={styles.icon} aria-hidden>✓</span><div><h2>Tu cuenta</h2><p>Tu progreso se guarda en Supabase.</p></div></div>
+    <div className={styles.heading}><span className={styles.icon} aria-hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg></span><div><h2>Tu cuenta</h2><p>Tu progreso se guarda en Supabase.</p></div></div>
     <p className={styles.email}>{user.email}</p>
     <p className={styles.muted}>La sesión queda abierta en este celular.</p>
     <button className={styles.secondary} disabled={busy} onClick={async () => { await supabase.auth.signOut(); window.location.reload(); }}>Cerrar sesión</button>
@@ -107,7 +107,7 @@ export default function AccountAccess() {
 
   const needsPassword = mode === "new-password" || (pendingLink && user && !user.is_anonymous && Boolean(user.email_confirmed_at));
   return <section className={styles.card} aria-label="Crear cuenta o ingresar">
-    <div className={styles.heading}><span className={styles.icon} aria-hidden>↗</span><div><h2>{needsPassword ? "Elegí tu contraseña" : mode === "account" ? "Guardá tu progreso" : "Ya tengo una cuenta"}</h2><p>{needsPassword ? mode === "new-password" ? "Creá una clave nueva para volver a entrar." : "El email quedó confirmado. Creá una clave propia." : "Tus entrenamientos quedan asociados a tu email."}</p></div></div>
+    <div className={styles.heading}><span className={styles.icon} aria-hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.5-8.97A6 6 0 0 1 18 8.5a4.5 4.5 0 0 1-.5 9.5H7z" /><path d="M12 15V10M9.5 12.5 12 10l2.5 2.5" /></svg></span><div><h2>{needsPassword ? "Elegí tu contraseña" : mode === "account" ? "Guardá tu progreso" : "Ya tengo una cuenta"}</h2><p>{needsPassword ? mode === "new-password" ? "Creá una clave nueva para volver a entrar." : "El email quedó confirmado. Creá una clave propia." : "Tus entrenamientos quedan asociados a tu email."}</p></div></div>
     {pendingLink && !needsPassword && <p className={styles.notice}>Revisá tu email y confirmalo desde este celular. Después volvé acá para elegir la contraseña.</p>}
     {!(pendingLink && !needsPassword) && <form className={styles.form} onSubmit={submit}>
       {!needsPassword && <label>Email<input type="email" autoComplete="email" inputMode="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="vos@correo.com" /></label>}
