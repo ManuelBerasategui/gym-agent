@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import css from "./Structure.module.css";
 
-export type AppPage = "today" | "calendar" | "coach" | "food" | "history" | "preferences" | "training";
+export type AppPage = "today" | "calendar" | "coach" | "food" | "history" | "preferences" | "training" | "routine";
 export type Features = { coach: boolean; food: boolean; calendar: boolean; history: boolean };
 
 /** Lee qué secciones quiere usar. Lo que no está guardado cuenta como activado. */

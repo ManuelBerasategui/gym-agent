@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, loadPrevious } from "@/lib/gym";
+import { getRoutine } from "@/lib/routines";
 import type { DailyBrief, DayKey, ExerciseSuggestion, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -16,6 +17,10 @@ export const TEMPLATES: Record<TemplateKey, { title: string; exercises: string[]
   legs: {
     title: "Piernas",
     exercises: ["Sentadilla", "Prensa", "Peso muerto rumano", "Curl femoral", "Elevación de gemelos"],
+  },
+  full: {
+    title: "Cuerpo completo",
+    exercises: ["Prensa", "Press de pecho en máquina", "Jalón al pecho", "Press de hombros en máquina", "Curl femoral"],
   },
 };
 
@@ -129,28 +134,25 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
       suggestions: [],
     };
   }
-  const tpl = TEMPLATES[key];
-  const { data: exs } = await supabase.from("exercises").select("*").in("name", tpl.exercises);
+  const routine = await getRoutine(key);
+  const tpl = { title: routine.title };
   const history = await loadPrevious("");
-  const suggestions: ExerciseSuggestion[] = tpl.exercises
-    .map((name) => (exs ?? []).find((e: any) => e.name === name))
-    .filter(Boolean)
-    .map((e: any): ExerciseSuggestion => {
-      const prev = history.get(e.id);
-      if (!prev) {
-        const w = Number(e.default_weight_kg);
-        return { exerciseName: e.name, lastWeightKg: null, suggestedWeightKg: w,
-          text: `${e.name}: primera vez, arrancá con ${kg(w)} kg.` };
-      }
-      const canRise = prev.reps >= e.default_reps;
-      const w = canRise ? prev.weightKg + step(prev.weightKg) : prev.weightKg;
-      return {
-        exerciseName: e.name, lastWeightKg: prev.weightKg, suggestedWeightKg: w,
-        text: canRise
-          ? `${e.name}: ¿probás subir ${kg(step(prev.weightKg))} kg? Pasás de ${kg(prev.weightKg)} a ${kg(w)}.`
-          : `${e.name}: repetí ${kg(prev.weightKg)} kg hasta llegar a ${e.default_reps} repes.`,
-      };
-    });
+  const suggestions: ExerciseSuggestion[] = routine.items.map((it): ExerciseSuggestion => {
+    const prev = history.get(it.exerciseId);
+    if (!prev) {
+      const w = it.weightKg ?? 0;
+      return { exerciseName: it.name, lastWeightKg: null, suggestedWeightKg: w,
+        text: w ? `${it.name}: ${it.sets}×${it.reps}, arrancá con ${kg(w)} kg.` : `${it.name}: ${it.sets}×${it.reps}. Contame con cuánto peso lo hacés.` };
+    }
+    const canRise = prev.reps >= it.reps;
+    const w = canRise ? prev.weightKg + step(prev.weightKg) : prev.weightKg;
+    return {
+      exerciseName: it.name, lastWeightKg: prev.weightKg, suggestedWeightKg: w,
+      text: canRise
+        ? `${it.name}: ¿probás subir ${kg(step(prev.weightKg))} kg? Pasás de ${kg(prev.weightKg)} a ${kg(w)}.`
+        : `${it.name}: repetí ${kg(prev.weightKg)} kg hasta llegar a ${it.reps} repes.`,
+    };
+  });
   const rise = suggestions.find((s) => s.lastWeightKg !== null && s.suggestedWeightKg > s.lastWeightKg);
   const headline = rise
     ? `¿Qué te parece si hoy probás subir ${kg(rise.suggestedWeightKg - (rise.lastWeightKg ?? 0))} kg en ${rise.exerciseName}?`
@@ -189,23 +191,16 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
   if (existing) return existing;
   const brief = await getDailyBrief(templateKey);
   const key = brief.templateKey ?? templateKey ?? "push";
-  const tpl = TEMPLATES[key];
-  const { data: exs, error } = await supabase.from("exercises").select("*").in("name", tpl.exercises);
-  if (error || !exs?.length) throw new Error(error?.message ?? "No hay ejercicios para esa rutina");
-  const { data: s, error: sErr } = await supabase.from("sessions").insert({ user_id: uid, title: tpl.title }).select().single();
+  const routine = await getRoutine(key);
+  if (!routine.items.length) throw new Error("No hay ejercicios para esa rutina");
+  const { data: exs } = await supabase.from("exercises").select("id, rest_seconds").in("id", routine.items.map((i) => i.exerciseId));
+  const { data: s, error: sErr } = await supabase.from("sessions").insert({ user_id: uid, title: routine.title }).select().single();
   if (sErr || !s) throw new Error(sErr?.message ?? "No se pudo crear la sesión");
-  const rows = tpl.exercises
-    .map((name, i) => {
-      const e: any = exs.find((x: any) => x.name === name);
-      if (!e) return null;
-      const sug = brief.suggestions.find((x) => x.exerciseName === name);
-      return {
-        session_id: s.id, user_id: uid, exercise_id: e.id, position: i + 1,
-        target_sets: e.default_sets, target_reps: e.default_reps,
-        target_weight_kg: sug?.suggestedWeightKg ?? Number(e.default_weight_kg), rest_seconds: e.rest_seconds,
-      };
-    })
-    .filter(Boolean);
+  const rows = routine.items.map((it, i) => ({
+    session_id: s.id, user_id: uid, exercise_id: it.exerciseId, position: i + 1, target_sets: it.sets, target_reps: it.reps,
+    target_weight_kg: brief.suggestions.find((x) => x.exerciseName === it.name)?.suggestedWeightKg ?? it.weightKg ?? 0,
+    rest_seconds: (exs ?? []).find((e: any) => e.id === it.exerciseId)?.rest_seconds ?? 90,
+  }));
   const { error: iErr } = await supabase.from("session_exercises").insert(rows as any[]);
   if (iErr) throw new Error(iErr.message);
   return loadSession(s.id);

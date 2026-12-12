@@ -145,3 +145,21 @@
 .tourAgain{margin-top:18px}
 .tourCard>.tourDots{justify-content:flex-start}
 .coachPage{padding-bottom:calc(128px + env(safe-area-inset-bottom))!important}
+/* Mi rutina */
+.routineLink{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;cursor:pointer}
+.routineLink h3{margin:0;font-size:15px}.routineLink p{margin:2px 0 0;color:var(--muted);font-size:12px}
+.routineLink span{color:var(--accent);font-size:24px;font-weight:800}
+.routineList{display:grid;gap:12px;padding:4px 18px calc(120px + env(safe-area-inset-bottom))}
+.routineCoach{display:grid;gap:4px;background:var(--soft);border-color:transparent;cursor:pointer}
+.routineCoach strong{font-size:15px}.routineCoach span{color:var(--ink);font-size:13px;line-height:1.4;opacity:.8}
+.routineCard{display:grid;gap:10px}
+.routineDays{display:flex;gap:6px}
+.routineDays button{flex:1;height:32px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--muted);font-weight:800;font-size:12px;cursor:pointer}
+.routineDays .dayOn{background:var(--accent);border-color:var(--accent);color:#fff}
+.routineItems{margin:0;padding-left:20px;display:grid;gap:6px;font-size:14px;line-height:1.35}
+.routineItems li::marker{color:var(--muted);font-size:12px}
+.routineEdit{display:grid;gap:8px}
+.routineEdit textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;font:inherit;font-size:15px;line-height:1.5;resize:vertical;background:var(--paper);color:var(--ink)}
+.routineActions{display:flex;gap:8px}.routineActions>*{flex:1}
+.routineHint{color:var(--muted);font-size:12px}
+.routineSub{margin:8px 0 0;font-size:13px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.04em}

@@ -1,9 +1,10 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, finishSession } from "@/lib/gym";
 import { createRoutine, findTodaySession, TEMPLATES } from "@/lib/plan";
+import { argDay, daysLabel, detectDays, detectGroup, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
-import type { AgentBoot, ChatMessage, ChatState, DailyBrief, Session, VoiceEntry } from "@/types/gym";
+import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, VoiceEntry } from "@/types/gym";
 import { EMPTY_CHAT } from "@/types/gym";
 
 const kg = (n: number) => String(n).replace(".", ",");
@@ -40,7 +41,25 @@ async function undoLastSet(session: Session): Promise<{ session: Session; text: 
 }
 
 export type ChatContext = { session: Session | null; brief: DailyBrief; currentExerciseId?: string };
-export type ChatResult = { reply: string; state: ChatState; session: Session | null; finished?: boolean };
+export type ChatResult = {
+  reply: string; state: ChatState; session: Session | null; finished?: boolean;
+  /** Rutina que se acaba de guardar (para mostrar "Rutina lista"). routineToday: quedó cargada como el entrenamiento de hoy. */
+  routine?: Routine; routineToday?: boolean;
+};
+
+const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "cuerpo completo" };
+
+/** Guarda una rutina dictada, la asigna a los días que nombró y, si es para hoy, la deja cargada. */
+async function storeRoutine(key: TemplateKey, items: ParsedRoutineItem[], days: DayKey[], today: boolean, session: Session | null): Promise<ChatResult> {
+  const routine = await saveRoutine(key, items, days);
+  const nextSession = today ? await routineToToday(key) : session;
+  const tomorrow = days.includes(argDay(1)) && !today;
+  const missingKg = routine.items.filter((i) => !i.weightKg).length;
+  const when = today ? "Ya la tenés cargada para hoy en Inicio." : tomorrow ? "Mañana te la dejo lista en Inicio." : routine.days.length ? `Te la voy a cargar ${daysLabel(routine.days)}.` : "Decime qué días la hacés y te la cargo esos días.";
+  const reply = `Listo, guardé tu rutina de ${GROUP_NAMES[key]}:\n${routine.items.map((i) => `• ${routineLine(i)}`).join("\n")}\n${when}`
+    + (missingKg ? `\nCuando hagas cada ejercicio contame con cuánto peso, así lo voy subiendo.` : "\nSi querés cambiar algo, decímelo o editala en Mi rutina.");
+  return { reply, state: EMPTY_CHAT, session: nextSession, routine, routineToday: today };
+}
 
 /**
  * Un turno de chat. El agente registra, y si falta un dato (peso, reps, ejercicio) lo PREGUNTA.
@@ -51,6 +70,25 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const isAnswer = /\d/.test(wordsToDigits(userText)) || /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t) || state.asking === "exercise";
   const isNewTopic = /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);
+
+  // Rutina dictada: "mañana piernas: sentadilla 4x8 con 80, prensa 4x12..."
+  if (state.asking === "routine_group" && state.routineDraft) {
+    const key = detectGroup(userText);
+    if (!key) return { reply: "¿Es de piernas, pecho y hombros, espalda o cuerpo completo?", state, session };
+    return storeRoutine(key, state.routineDraft.items, state.routineDraft.days, state.routineDraft.today, session);
+  }
+  const items = parseRoutine(userText);
+  const saysDone = /(hice|termine|acabo|acabe|complete|meti|ya fueron)/.test(t);
+  if (!saysDone && (items.length >= 2 || (items.length >= 1 && /(mi rutina|rutina de|rutina es|cargues|cargame|guardame|anotame la rutina)/.test(t)))) {
+    const days = detectDays(userText);
+    const today = days.includes(argDay(0)) || /(rutina para hoy|cargues|hoy hago|hoy toca)/.test(t);
+    const key = detectGroup(userText, items);
+    if (!key) {
+      const list = items.map((i) => `• ${i.name} ${i.sets}×${i.reps}${i.weightKg ? ` · ${i.weightKg} kg` : ""}`).join("\n");
+      return { reply: `Entendí esto:\n${list}\n¿Es tu rutina de piernas, pecho y hombros, espalda o cuerpo completo?`, state: { pending: null, asking: "routine_group", routineDraft: { items, days, today } }, session };
+    }
+    return storeRoutine(key, items, days, today, session);
+  }
 
   if (!state.pending || !isAnswer || isNewTopic) {
     const general = await generalReply(t, session);

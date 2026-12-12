@@ -53,8 +53,6 @@ export type Session = {
   finishedAt: string | null;
   exercises: SessionExercise[]; // ordenados por position
 };
-/** Alias: la rutina de hoy es la sesión activa. */
-export type Routine = Session;
 
 export type LogSetInput = {
   sessionExerciseId: string;
@@ -121,7 +119,11 @@ export type CoachResponse = {
 // ---------- Agente proactivo, plan, voz y preferencias ----------
 
 export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
-export type TemplateKey = "push" | "pull" | "legs";
+export type TemplateKey = "push" | "pull" | "legs" | "full";
+
+/** Un ejercicio de una rutina guardada. weightKg null = todavía no sabemos con cuánto. */
+export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null };
+export type Routine = { key: TemplateKey; title: string; items: RoutineItem[]; custom: boolean; days: DayKey[] };
 
 /** Encuesta inicial. */
 export type UserProfile = {
@@ -236,6 +238,10 @@ export type ChatMessage = { role: "user" | "agent"; text: string };
 export type ChatState = {
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | null;
+  asking: "exercise" | "weight" | "reps" | "routine_group" | null;
+  /** Rutina dictada que espera saber de qué grupo es. */
+  routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean } | null;
 };
+/** Ejercicio entendido de una rutina dictada, todavía sin guardar. */
+export type ParsedRoutineItem = { name: string; sets: number; reps: number; weightKg: number | null; known: boolean };
 export const EMPTY_CHAT: ChatState = { pending: null, asking: null };

@@ -60,6 +60,10 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       {today.action && <button className="button button-primary full-button" onClick={today.action.run} disabled={busy}>{today.action.label} <span aria-hidden="true">→</span></button>}
     </article>
 
+    <button className={`${css.block} ${css.routineLink}`} onClick={() => onNavigate("routine")}>
+      <div><h3>Mi rutina</h3><p>Qué hacés cada día, series y repeticiones.</p></div><span aria-hidden="true">›</span>
+    </button>
+
     {boot.recent.length > 0 && <section className={css.block}>
       <div className={css.blockHead}><h3>Últimos entrenamientos</h3>{features.history && <button onClick={() => onNavigate("history")}>Ver todo</button>}</div>
       {boot.recent.map((h) => <div className={css.recentRow} key={h.date}>
