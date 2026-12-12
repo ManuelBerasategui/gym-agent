@@ -106,3 +106,16 @@
 .nav .navActive{color:#36d889}
 .nav .coachButton{color:#fff;margin-top:-30px}
 .nav .coachButton svg{width:28px;height:28px}
+
+/* Coach: el círculo sobresale de la barra y el texto queda alineado con los demás */
+.nav{align-items:flex-end}
+.nav .navItem,.nav .coachButton{height:auto;justify-content:flex-end;padding:4px 0 2px}
+.nav .coachButton{margin:0 4px;gap:3px;font-size:10px;font-weight:800}
+.nav .coachButton svg{margin-top:-38px}
+.nav .coachButton span{font-size:10px;line-height:1.2;width:auto;height:auto;border-radius:0}
+
+/* Perfil: nombre en una fila compacta */
+.nameRow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;margin:4px 0 18px;padding:8px 14px;border-radius:18px;background:var(--surface)}
+.nameRow span{flex:none;color:var(--muted);font-size:13px;font-weight:700}
+.nameRow input{flex:1;min-width:0;height:36px;border:0;background:transparent;color:var(--ink);font-size:16px;font-weight:700;text-align:right;outline:none}
+.nameRow:focus-within{box-shadow:0 0 0 2px var(--accent)}
