@@ -1,5 +1,6 @@
 "use client";
 
+import { supabase } from "@/lib/supabase";
 import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
 import AccountAccess from "@/components/AccountAccess";
@@ -115,6 +116,12 @@ export default function Home() {
       const now = new Date();
       setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() + 1 });
       try {
+        // ?nuevo=1: arranca de cero como usuario nuevo (otra sesión anónima, sin los datos anteriores).
+        if (new URLSearchParams(window.location.search).get("nuevo") === "1") {
+          window.localStorage.clear(); window.sessionStorage.clear();
+          void supabase.auth.signOut({ scope: "local" }).finally(() => window.location.replace(window.location.pathname));
+          return;
+        }
         if (new URLSearchParams(window.location.search).get("reset") === "1") { window.localStorage.removeItem("gym-agent-onboarding-v1"); window.localStorage.removeItem(TOUR_KEY); window.history.replaceState(null, "", window.location.pathname); }
         const saved = window.localStorage.getItem("gym-agent-onboarding-v1");
         if (saved) {
