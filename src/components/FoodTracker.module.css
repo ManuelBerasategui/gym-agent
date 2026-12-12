@@ -75,3 +75,23 @@
 .historyDay>div{display:flex;justify-content:space-between;gap:10px;font-size:14px}
 .historyDay>div strong::first-letter{text-transform:uppercase}.historyDay b{color:var(--accent);white-space:nowrap}
 .historyDay p{margin:6px 0;color:#e6ebdf;font-size:13px;line-height:1.4}.historyDay small{color:#b3bca9;font-size:12px}
+
+/* Match the light, soft-card look of the rest of the app. */
+.screen { padding-bottom:120px; }
+.heading h1 { font-size:32px; letter-spacing:-1.2px; }
+.kicker,.heading>p:last-child,.calorieTotal>span,.calorieTotal>strong small,.calorieTotal>small,.macroGrid strong small,.macroGrid span,.photoHint,.disclaimer,.removePhoto,.diaryTitle>span,.foodItem small,.foodItem>span:last-child,.entryTop small,.entryContent>p,.entryMacros,.entryPhotoFallback,.empty,.empty p,.error { color:#82909b; }
+.dailyCard,.photoCard,.entry,.historyDay { border:0; border-radius:20px; background:#fff; box-shadow:0 8px 24px #2634460b; }
+.dailyCard { overflow:hidden; }
+.calorieTotal { padding:19px 18px 16px; }.calorieTotal>strong { font-size:34px; color:#1c2630; }
+.macroGrid { padding:14px 4px; border-color:#eaf0ed; background:#e8f7ef; }.macroGrid>div { border-color:#cde9d9; }.macroGrid strong { color:#23744d; font-size:16px; }.macroGrid span { color:#61806f; font-size:9px; }
+.photoCard { padding:18px; }.sectionTop h2,.diaryTitle h2 { font-size:19px; letter-spacing:-.5px; }
+.photoMark { width:42px; height:42px; background:#e4f7ec; color:#1ca563; }
+.cameraButton,.galleryButton { min-height:52px; border-radius:16px; font-size:13px; }.cameraButton { background:#26c876; color:#fff; box-shadow:0 7px 15px #19b9682b; }.galleryButton { border-color:#dce8e1; background:#f7fbf8; color:#37634e; }
+.photoHint,.disclaimer { font-size:10px; }.preview { border-radius:16px; }.analyzePrompt>strong { font-size:13px; }.analyzePrompt>small { color:#82909b; font-size:10px; }
+.foodItems { border-color:#e7ecef; }.foodItem { min-height:50px; border-color:#e7ecef; font-size:12px; }.foodItem strong { font-size:12px; }.foodItem small { font-size:10px; }
+.draftMacros { gap:7px; }.draftMacros span { padding:7px 9px; border-radius:12px; background:#edf7f1; color:#397051; font-size:10px; }
+.diary { margin-top:27px; }.entries { gap:10px; }.entry { grid-template-columns:64px minmax(0,1fr); gap:12px; padding:12px; }.entryPhoto,.entryPhotoFallback { width:64px; height:64px; border-radius:13px; background:#edf3f5; }
+.entryTop small { font-size:9px; }.entryTop strong { font-size:12px; }.entryTop button { width:30px; height:30px; background:#edf2f6; color:#697783; }.entryContent>p { font-size:10px; }.entryMacros { font-size:9px; }.entryMacros b { color:#23744d; font-size:10px; }
+.empty { padding:30px 18px; border-color:#dce8e1; border-radius:18px; }.empty>span { color:#25aa68; }.empty strong { color:#25343e; font-size:13px; }.empty p { font-size:11px; }.error { border-color:#f0cfc3; border-radius:13px; background:#fff4ef; color:#a34427; }
+.mealInput { height:52px; border-color:#e1e8ec; border-radius:14px; background:#f8fafb; color:#1c2630; }.unknown { color:#b35634; }
+.historyDay { padding:16px; }.historyDay>div { font-size:14px; }.historyDay b { color:#168f59; }.historyDay p { color:#53616d; font-size:13px; }.historyDay small { color:#84919b; font-size:11px; }
