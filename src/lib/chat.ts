@@ -98,6 +98,21 @@ async function storeRoutine(key: TemplateKey, items: ParsedRoutineItem[], days: 
   return { reply, state: EMPTY_CHAT, session: nextSession, routine, routineToday: today };
 }
 
+/** Las frases para empezar por un grupo cargan su rutina guardada, sin depender de la interpretación del LLM. */
+async function startSavedGroupRoutine(text: string): Promise<ChatResult | null> {
+  const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!/(\barranco\b|\bempiezo\b|\barrancar\b|\bempezar\b|\bvoy con\b|\bahora hago\b|\bahora arranco\b|\bhoy hago\b|\bhagamos\b|\bquiero arrancar\b|\bquiero empezar\b|\bquiero entrenar\b)/.test(normalized)) return null;
+  // Si nombró un ejercicio concreto, se mantiene el flujo de ejercicio individual.
+  if (parseRoutine(text).length) return null;
+  const key = detectGroup(text);
+  if (!key) return null;
+  const routine = await getRoutine(key);
+  const session = await routineToToday(key);
+  const first = session.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
+  const names = routine.items.map((item) => item.name).join(", ");
+  return { reply: `Dale, cargué tu rutina de ${routine.title}: ${names}. Arrancá con ${first?.exercise.name ?? routine.items[0]?.name ?? "el primer ejercicio"}; todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session, routine, routineToday: true };
+}
+
 /**
  * Un turno de chat. El agente registra, y si falta un dato (peso, reps, ejercicio) lo PREGUNTA.
  * Guardá `state` y pasalo en el siguiente turno; actualizá la UI con `session`.
@@ -105,6 +120,8 @@ async function storeRoutine(key: TemplateKey, items: ParsedRoutineItem[], days: 
 export async function chatTurn(userText: string, state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   const { session, brief } = ctx;
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const groupStart = await startSavedGroupRoutine(userText);
+  if (groupStart) return groupStart;
   const isAnswer = /\d/.test(wordsToDigits(userText)) || /(lo mismo|lo planeado|el de siempre|el que toca|el sugerido)/.test(t) || state.asking === "exercise";
   const isNewTopic = /(rutina|deshacer|ocupad|que toca|cuantos dias)/.test(t);
 
@@ -351,6 +368,9 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
  */
 export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   await ensureAuth();
+  const lastText = messages[messages.length - 1]?.text ?? "";
+  const groupStart = await startSavedGroupRoutine(lastText);
+  if (groupStart) return groupStart;
   const { data, error } = await supabase.functions.invoke("coach", { body: { messages } });
   if (!error && data?.reply) {
     const session = data.finished ? null : data.changed ? await findTodaySession() : ctx.session;
