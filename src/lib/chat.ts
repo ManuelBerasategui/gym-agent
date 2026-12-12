@@ -253,7 +253,10 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
   if (/(dolor|me duele|lesion|mareo|mareado)/.test(t)) return say("Pará ahí. No fuerces ese movimiento; si el dolor es fuerte o sigue, consultá a un profesional. Si querés, armamos otra cosa para hoy.");
   if (/(cuantos dias|cuantas veces)/.test(t)) return say("Si recién arrancás, 3 días por semana rinden muchísimo: un día entrenás, otro descansás. Cuando te sientas cómodo, pasamos a 4.");
   if (/^(hola|buenas|buen dia|que tal|que onda)\b/.test(t) && t.length < 25) return say("¡Buenas! ¿Qué entrenamos hoy? Te armo una rutina o registramos lo que ya hiciste.");
-  const isLog = /(hice|termine|\d+\s*(series|x|por|kilos|kg|rep))/.test(t);
+  // Los datos del perfil (p. ej. "78 kg", "4 días") no son una serie hecha.
+  // Un pedido explícito de armar/guardar rutina también debe ganar aunque incluya esos números.
+  const explicitRoutineAsk = /(armame|arme|preparame|prepara una rutina|creame una rutina|quiero que me armes|guardala|cargala para hoy|rutina para hoy)/.test(t);
+  const isLog = !explicitRoutineAsk && /(hice|termine|complete|meti|\d+\s*(series|x|por|kilos|kg|rep))/.test(t);
   const wants = /(rutina|arma|crea|quiero entrenar|entrenar|empezar|principiante|toca hacer|hagamos|hoy quiero)/.test(t);
   // "quiero hacer piernas hoy", "mejor espalda", "cambiame a pecho": pide rutina, no cuenta una serie
   const asksMuscle = /(pecho|hombros?|triceps|espalda|biceps|piernas?|gluteos?|cuadriceps|cuerpo completo|full body)/.test(t)
