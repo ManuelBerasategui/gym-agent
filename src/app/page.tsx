@@ -62,6 +62,7 @@ export default function Home() {
   const [surveyStep, setSurveyStep] = useState(0);
   const [survey, setSurvey] = useState<Survey>(INITIAL_SURVEY);
   const [surveyError, setSurveyError] = useState("");
+  const [surveySaving, setSurveySaving] = useState(false);
   const [boot, setBoot] = useState<AgentBoot | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
@@ -316,7 +317,7 @@ export default function Home() {
     finally { setSaving(false); }
   }
 
-  function submitSurvey() {
+  async function submitSurvey() {
     setSurveyError("");
     if (surveyStep === 0 && !survey.goal) { setSurveyError("Elegí una opción para seguir."); return; }
     if (surveyStep === 1 && !survey.daysPerWeek) { setSurveyError("Elegí cuántos días pensás venir."); return; }
@@ -327,9 +328,15 @@ export default function Home() {
       setSurvey(completed);
       try { window.localStorage.setItem("gym-agent-onboarding-v1", JSON.stringify(completed)); } catch { /* Sigue en esta sesión. */ }
       const days = Math.round(Number(completed.daysPerWeek));
-      void saveProfile({ goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight }).catch(() => undefined);
       setLoading(true);
-      setSurveyDone(true); return;
+      setSurveySaving(true);
+      try {
+        await saveProfile({ goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight });
+        setSurveyDone(true);
+      } catch {
+        setSurveyError("No pudimos guardar tus datos. Revisá tu conexión e intentá de nuevo.");
+      } finally { setSurveySaving(false); }
+      return;
     }
     setSurveyStep((step) => step + 1);
   }
@@ -360,7 +367,7 @@ export default function Home() {
         )}
         {surveyStep === 2 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
         {surveyError && <p className="inline-error" role="alert">{surveyError}</p>}
-        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" onClick={submitSurvey}>{surveyStep === 2 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
+        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" disabled={surveySaving} onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" disabled={surveySaving} onClick={() => void submitSurvey()}>{surveySaving ? "Guardando…" : surveyStep === 2 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
         <p className="survey-footnote">Podés cambiar estas opciones cuando quieras.</p>
       </section>
     </main>;
@@ -396,7 +403,7 @@ export default function Home() {
   if (page === "coach" && boot) return <main className="phone-app coach-screen"><CoachChat boot={boot} session={session} onSession={(next) => {
     setSession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
-  }} />{bottomNav}</main>;
+  }} onStartTraining={() => setPage("training")} />{bottomNav}</main>;
 
   if (page === "food" && prefs?.visible.food !== false) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
