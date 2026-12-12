@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
 import { findTodaySession, getDailyBrief, getPrefs, TEMPLATES } from "@/lib/plan";
 import { parseVoice } from "@/lib/voice";
-import type { AgentBoot, CalendarDay, DayKey, HistoryDay, Session, VoiceIntent } from "@/types/gym";
+import type { AgentBoot, CalendarDay, DayKey, HistoryDay, HistoryOverview, Session, UserPrefs, VoiceIntent, WeekDay } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -58,6 +58,48 @@ export async function getCalendar(year: number, month: number): Promise<Calendar
   });
 }
 
+const WEEK_LABELS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
+const MUSCLES = ["Pecho", "Hombros", "Tríceps", "Espalda", "Bíceps", "Piernas"];
+/** Lunes de la semana de `date` (YYYY-MM-DD), en hora Argentina. */
+const mondayOf = (date: string) => { const d = new Date(`${date}T12:00:00-03:00`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d; };
+const shift = (d: Date, days: number) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + days); return x; };
+
+/** Semana actual de lunes a domingo: qué toca y qué se hizo. */
+export function buildWeek(prefs: UserPrefs, history: HistoryDay[]): WeekDay[] {
+  const today = ymd(new Date()), monday = mondayOf(today), done = new Set(history.map((h) => h.date));
+  return WEEK_LABELS.map((label, i) => {
+    const date = ymd(shift(monday, i)), planned = prefs.plan[DAYS[(i + 1) % 7]] ?? null;
+    return { date, label, day: Number(date.slice(8)), isToday: date === today, plannedTitle: planned ? TEMPLATES[planned].title : null, done: done.has(date) };
+  });
+}
+
+/** Grupos musculares de un título de rutina ("Pecho, hombro y tríceps" -> Pecho, Hombros, Tríceps). */
+export function musclesOf(title: string): string[] {
+  const t = title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/cuerpo completo|full/.test(t)) return ["Pecho", "Espalda", "Piernas"];
+  return MUSCLES.filter((m) => t.includes(m.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/s$/, "")));
+}
+
+/** Todo lo que muestra la pantalla de historial, en una llamada. */
+export async function getHistoryOverview(): Promise<HistoryOverview> {
+  const [prefs, days] = await Promise.all([getPrefs(), getHistory(60)]);
+  const monday = mondayOf(ymd(new Date()));
+  const weeks = Array.from({ length: 8 }, (_, i) => {
+    const start = ymd(shift(monday, (i - 7) * 7)), end = ymd(shift(monday, (i - 6) * 7));
+    const inWeek = days.filter((d) => d.date >= start && d.date < end);
+    return { label: i === 7 ? "Esta" : `${Number(start.slice(8))}/${Number(start.slice(5, 7))}`, sessions: inWeek.length, volumeKg: inWeek.reduce((v, d) => v + d.volumeKg, 0) };
+  });
+  const since = ymd(shift(new Date(), -30)), count = new Map<string, number>();
+  for (const d of days.filter((x) => x.date >= since)) for (const m of musclesOf(d.title)) count.set(m, (count.get(m) ?? 0) + 1);
+  const weekDone = weeks[7].sessions, weekPlanned = Object.values(prefs.plan).filter(Boolean).length;
+  const left = Math.max(0, weekPlanned - weekDone);
+  const headline = !days.length ? "Tu primer entrenamiento va a aparecer acá."
+    : weekPlanned && weekDone >= weekPlanned ? `Esta semana venís ${weekDone} de ${weekPlanned}. Semana completa.`
+    : weekDone ? `Esta semana venís ${weekDone} de ${weekPlanned}. ${left === 1 ? "Te falta uno" : `Te faltan ${left}`}.`
+    : "Esta semana todavía no entrenaste. ¿Arrancamos?";
+  return { headline, weekDone, weekPlanned, streakDays: computeStreak(days), weeks, muscles: MUSCLES.map((name) => ({ name, sessions: count.get(name) ?? 0 })), days };
+}
+
 /** Una sola llamada para armar la pantalla principal: plan, propuesta de hoy, sesión y racha. */
 export async function bootAgent(): Promise<AgentBoot> {
   const [prefs, session, history] = await Promise.all([getPrefs(), findTodaySession(), getHistory(30)]);
@@ -71,7 +113,8 @@ export async function bootAgent(): Promise<AgentBoot> {
     brief.headline = "Hoy ya entrenaste. Buen laburo, descansá.";
     brief.notificationBody = brief.headline;
   }
-  return { prefs, brief, session, streakDays: computeStreak(history), weekDone, weekPlanned, doneToday };
+  return { prefs, brief, session, streakDays: computeStreak(history), weekDone, weekPlanned, doneToday,
+    week: buildWeek(prefs, history), recent: history.filter((h) => h.date !== today).slice(0, 3) };
 }
 
 /** Interpreta cualquier frase hablada: registrar series, "máquina ocupada" o "terminé". */

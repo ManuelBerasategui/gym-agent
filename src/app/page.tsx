@@ -4,16 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
 import FoodScreen from "@/components/FoodScreen";
 import Landing from "@/components/Landing";
+import { BottomNav, featuresOf, TopBar, type AppPage, type Features } from "@/components/AppShell";
+import HistoryScreen from "@/components/HistoryScreen";
+import HomeScreen from "@/components/HomeScreen";
+import Tour, { TOUR_KEY } from "@/components/Tour";
+import css from "@/components/Structure.module.css";
 import { demoRequested, loadDemoHistory } from "@/lib/demo";
-import { bootAgent, getCalendar, getHistory, interpretVoice } from "@/lib/agent";
+import { bootAgent, getCalendar, interpretVoice } from "@/lib/agent";
 import { finishSession, logSet, swapExercise } from "@/lib/gym";
 import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
 import { listen, logVoiceEntry, speechSupported } from "@/lib/voice";
-import type { AgentBoot, CalendarDay, DayKey, Feel, HistoryDay, Session, SessionSummary, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
+import type { AgentBoot, CalendarDay, DayKey, Feel, Session, SessionSummary, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
 
-type Page = "today" | "coach" | "training" | "calendar" | "history" | "food" | "preferences";
+type Page = AppPage;
 type Goal = "strength" | "hypertrophy" | "endurance";
-type Survey = { goal: Goal | null; daysPerWeek: number | null; heightCm: string; weightKg: string };
+type Survey = { name: string; goal: Goal | null; daysPerWeek: number | null; heightCm: string; weightKg: string; features?: Features };
 type VoiceFlow = "closed" | "listening" | "missing" | "confirm";
 
 const DAY_OPTIONS: { key: DayKey; label: string }[] = [
@@ -26,6 +31,7 @@ const TEMPLATE_OPTIONS: { value: TemplateKey; label: string }[] = [
   { value: "legs", label: "Piernas" },
 ];
 const VISIBLE_OPTIONS: { key: keyof UserPrefs["visible"]; label: string; description: string }[] = [
+  { key: "coach", label: "Coach", description: "Chat para registrar y pedir rutinas" },
   { key: "food", label: "Registro de comida", description: "Lo que comés y sus nutrientes" },
   { key: "calendar", label: "Calendario", description: "Qué tocó y qué hiciste" },
   { key: "timer", label: "Descanso", description: "Tiempo entre series" },
@@ -33,7 +39,14 @@ const VISIBLE_OPTIONS: { key: keyof UserPrefs["visible"]; label: string; descrip
   { key: "history", label: "Historial", description: "Tus entrenamientos anteriores" },
   { key: "voice", label: "Registro por voz", description: "Contá lo que hiciste" },
 ];
-const INITIAL_SURVEY: Survey = { goal: null, daysPerWeek: null, heightCm: "", weightKg: "" };
+const INITIAL_SURVEY: Survey = { name: "", goal: null, daysPerWeek: null, heightCm: "", weightKg: "", features: { coach: true, food: true, calendar: true, history: true } };
+const FEATURE_OPTIONS: { key: keyof Features; title: string; copy: string }[] = [
+  { key: "coach", title: "Coach", copy: "Le contás qué hiciste y lo anota. Te arma rutinas." },
+  { key: "food", title: "Comida", copy: "Anotás lo que comés y ves calorías y proteínas." },
+  { key: "calendar", title: "Calendario", copy: "Qué toca cada día y qué ya hiciste." },
+  { key: "history", title: "Historial", copy: "Gráficos de cómo venís." },
+];
+const SURVEY_STEPS = 5;
 const EMPTY_EXERCISES: Session["exercises"] = [];
 
 function dayLabel(date: string) {
@@ -83,8 +96,8 @@ export default function Home() {
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarMode, setCalendarMode] = useState<"list" | "month">("list");
   const [calendarMonth, setCalendarMonth] = useState({ year: 2000, month: 1 });
-  const [history, setHistory] = useState<HistoryDay[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [voiceFlow, setVoiceFlow] = useState<VoiceFlow>("closed");
   const [voiceText, setVoiceText] = useState("");
@@ -237,7 +250,7 @@ export default function Home() {
   }
 
   async function openCalendar() {
-    if (!boot?.prefs.visible.calendar) return;
+    if (boot?.prefs.visible.calendar === false) return;
     setPage("calendar"); setCalendarLoading(true); setError("");
     try { setCalendarDays(await getCalendar(calendarMonth.year, calendarMonth.month)); }
     catch (cause) { setError(errorText(cause)); }
@@ -253,12 +266,9 @@ export default function Home() {
     finally { setCalendarLoading(false); }
   }
 
-  async function openHistory() {
-    if (!boot?.prefs.visible.history) return;
-    setPage("history"); setHistoryLoading(true); setError("");
-    try { setHistory(await getHistory(60)); }
-    catch (cause) { setError(errorText(cause)); }
-    finally { setHistoryLoading(false); }
+  function navigate(next: Page) {
+    if (next === "calendar") void openCalendar(); else setPage(next);
+    window.scrollTo(0, 0);
   }
 
   function openVoice() {
@@ -316,32 +326,41 @@ export default function Home() {
     finally { setSaving(false); }
   }
 
-  function submitSurvey() {
+  async function submitSurvey() {
     setSurveyError("");
-    if (surveyStep === 0 && !survey.goal) { setSurveyError("Elegí una opción para seguir."); return; }
-    if (surveyStep === 1 && !survey.daysPerWeek) { setSurveyError("Elegí cuántos días pensás venir."); return; }
-    if (surveyStep === 2) {
+    if (surveyStep === 0 && !survey.name.trim()) { setSurveyError("Decinos cómo te llamás."); return; }
+    if (surveyStep === 1 && !survey.goal) { setSurveyError("Elegí una opción para seguir."); return; }
+    if (surveyStep === 2 && !survey.daysPerWeek) { setSurveyError("Elegí cuántos días pensás venir."); return; }
+    if (surveyStep === 3) {
       const height = Number(survey.heightCm); const weight = Number(survey.weightKg.replace(",", "."));
       if (height < 100 || height > 250 || weight < 30 || weight > 350) { setSurveyError("Revisá la altura y el peso."); return; }
-      const completed = { ...survey, heightCm: String(height), weightKg: String(weight) };
-      setSurvey(completed);
-      try { window.localStorage.setItem("gym-agent-onboarding-v1", JSON.stringify(completed)); } catch { /* Sigue en esta sesión. */ }
-      const days = Math.round(Number(completed.daysPerWeek));
-      void saveProfile({ goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight }).catch(() => undefined);
-      setLoading(true);
-      setSurveyDone(true); return;
     }
-    setSurveyStep((step) => step + 1);
+    if (surveyStep < SURVEY_STEPS - 1) { setSurveyStep((step) => step + 1); return; }
+    const height = Number(survey.heightCm); const weight = Number(survey.weightKg.replace(",", "."));
+    const completed = { ...survey, name: survey.name.trim(), heightCm: String(height), weightKg: String(weight) };
+    const features = completed.features ?? INITIAL_SURVEY.features!;
+    const days = Math.round(Number(completed.daysPerWeek));
+    setSurvey(completed); setLoading(true);
+    try {
+      await saveProfile({ name: completed.name, goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight });
+      await setPrefs({ visible: { ...features, history: features.history } });
+    } catch { /* Si falla, la app arranca igual con todo activado. */ }
+    try { window.localStorage.setItem("gym-agent-onboarding-v1", JSON.stringify(completed)); } catch { /* Sigue en esta sesión. */ }
+    try { if (!window.localStorage.getItem(TOUR_KEY)) setTourOpen(true); } catch { setTourOpen(true); }
+    setSurveyDone(true);
   }
 
   function renderSurvey() {
-    const heading = ["¿Qué querés conseguir?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?"][surveyStep];
+    const heading = ["¿Cómo te llamás?", "¿Qué querés conseguir?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?", "¿Qué querés usar?"][surveyStep];
+    const features = survey.features ?? INITIAL_SURVEY.features!;
     return <main className="phone-app survey-app">
-      <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="survey-counter">{surveyStep + 1} / 3</span></header>
-      <div className="survey-progress"><span style={{ width: `${((surveyStep + 1) / 3) * 100}%` }} /></div>
+      <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="survey-counter">{surveyStep + 1} / {SURVEY_STEPS}</span></header>
+      <div className="survey-progress"><span style={{ width: `${((surveyStep + 1) / SURVEY_STEPS) * 100}%` }} /></div>
       <section className="survey-content"><p className="section-kicker">PARA ACOMPAÑARTE MEJOR</p><h1>{heading}</h1>
-        {surveyStep === 0 && <div className="choice-list">{([{ value: "strength", title: "Fuerza", copy: "Levantar cada vez más." }, { value: "hypertrophy", title: "Ganar músculo", copy: "Construir masa muscular." }, { value: "endurance", title: "Resistencia", copy: "Aguantar más y cansarte menos." }] as const).map((option) => <button key={option.value} className={`choice-card ${survey.goal === option.value ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, goal: option.value }))}><span className="choice-radio" /><span><strong>{option.title}</strong><small>{option.copy}</small></span></button>)}</div>}
-        {surveyStep === 1 && (
+        {surveyStep === 0 && <input className={css.nameInput} value={survey.name} maxLength={40} autoFocus autoComplete="given-name" placeholder="Tu nombre" aria-label="Tu nombre" onChange={(event) => setSurvey((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") void submitSurvey(); }} />}
+        {surveyStep === 4 && <div className={css.features}><label className={css.feature}><input type="checkbox" checked disabled /><span><strong>Registrar entrenamientos</strong><small>Siempre incluido: tu rutina, series y pesos.</small></span></label>{FEATURE_OPTIONS.map((option) => <label className={css.feature} key={option.key}><input type="checkbox" checked={features[option.key]} onChange={(event) => setSurvey((current) => ({ ...current, features: { ...features, [option.key]: event.target.checked } }))} /><span><strong>{option.title}</strong><small>{option.copy}</small></span></label>)}</div>}
+        {surveyStep === 1 && <div className="choice-list">{([{ value: "strength", title: "Fuerza", copy: "Levantar cada vez más." }, { value: "hypertrophy", title: "Ganar músculo", copy: "Construir masa muscular." }, { value: "endurance", title: "Resistencia", copy: "Aguantar más y cansarte menos." }] as const).map((option) => <button key={option.value} className={`choice-card ${survey.goal === option.value ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, goal: option.value }))}><span className="choice-radio" /><span><strong>{option.title}</strong><small>{option.copy}</small></span></button>)}</div>}
+        {surveyStep === 2 && (
           <div className="days-grid">
             {[2, 3, 4].map((days) => (
               <button key={days} className={`day-choice ${survey.daysPerWeek === days ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, daysPerWeek: days }))}>
@@ -358,10 +377,10 @@ export default function Home() {
             )}
           </div>
         )}
-        {surveyStep === 2 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
+        {surveyStep === 3 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
         {surveyError && <p className="inline-error" role="alert">{surveyError}</p>}
-        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" onClick={submitSurvey}>{surveyStep === 2 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
-        <p className="survey-footnote">Podés cambiar estas opciones cuando quieras.</p>
+        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" onClick={() => void submitSurvey()}>{surveyStep === SURVEY_STEPS - 1 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
+        <p className="survey-footnote">{surveyStep === 4 ? "Podés activar o desactivar funciones cuando quieras desde tu perfil." : "Podés cambiar estas opciones cuando quieras."}</p>
       </section>
     </main>;
   }
@@ -374,33 +393,35 @@ export default function Home() {
 
   const prefs = boot?.prefs;
   const date = boot?.brief.date;
-  const activeDateLabel = date ? dayLabel(date) : "Hoy";
   const monthDate = new Date(calendarMonth.year, calendarMonth.month - 1, 15);
   const monthLabel = new Intl.DateTimeFormat("es-AR", { month: "long", year: "numeric" }).format(monthDate);
   const firstWeekday = (new Date(calendarMonth.year, calendarMonth.month - 1, 1).getDay() + 6) % 7;
   const blankCalendarDays = Array.from({ length: firstWeekday }, (_, index) => `blank-${index}`);
 
-  const mainHeader = (title?: string) => <header className="app-header"><button className="header-back" onClick={() => setPage("today")} aria-label="Volver">‹</button><div className="header-title"><span className="wordmark">GYM<span>AGENT</span></span>{title && <small>{title}</small>}</div><span className="header-spacer" /></header>;
-  const homeHeader = <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><button className="personalize-link" onClick={() => setPage("preferences")}>Tu pantalla <span>☷</span></button></header>;
-  const bottomNav = <nav className="bottom-nav" aria-label="Secciones"><button className={page === "today" ? "active" : ""} onClick={() => setPage("today")}><span>⌂</span>Hoy</button><button className={page === "coach" ? "active" : ""} onClick={() => setPage("coach")}><span>✦</span>Coach</button>{prefs?.visible.food !== false && <button className={page === "food" ? "active" : ""} onClick={() => setPage("food")}><span>◉</span>Comida</button>}{prefs?.visible.calendar && <button className={page === "calendar" ? "active" : ""} onClick={() => void openCalendar()}><span>▦</span>Calendario</button>}{prefs?.visible.history && <button className={page === "history" ? "active" : ""} onClick={() => void openHistory()}><span>◷</span>Historial</button>}<button className={page === "preferences" ? "active" : ""} onClick={() => setPage("preferences")}><span>☷</span>Tu pantalla</button></nav>;
+  const features = featuresOf(prefs?.visible);
+  const userName = prefs?.profile.name ?? (survey.name || null);
+  const openProfile = () => { setNameDraft(null); navigate("preferences"); };
+  const mainHeader = (title?: string) => <TopBar title={title ? <h1 className="screen-title">{title}</h1> : undefined} name={userName} onProfile={openProfile} />;
+  const homeHeader = <TopBar name={userName} onProfile={openProfile} />;
+  const bottomNav = <BottomNav page={page} features={features} onNavigate={navigate} />;
 
   if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>series</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>kg movidos</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.sets} series {item.improved ? "· mejoraste" : ""}</small></div><span>Próxima vez: {weightLabel(item.nextStartWeightKg)}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
-  if (page === "coach" && boot) return <main className="phone-app coach-screen"><CoachChat boot={boot} session={session} onSession={(next) => {
+  if (page === "coach" && boot && features.coach) return <main className="phone-app coach-screen"><CoachChat boot={boot} session={session} onSession={(next) => {
     setSession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
   }} />{bottomNav}</main>;
 
-  if (page === "food" && prefs?.visible.food !== false) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
+  if (page === "food" && features.food) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
-  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen">{mainHeader("Tu pantalla")}<section className="preferences-content"><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={option.key === "food" ? prefs.visible.food !== false : Boolean(prefs.visible[option.key])} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>Te avisamos cuando toque entrenar.</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void savePreferences({ notificationsEnabled: event.target.checked })} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className="plan-row"><span>Tu nombre</span><input className={css.nameInput} value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>Te avisamos cuando toque entrenar.</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void savePreferences({ notificationsEnabled: event.target.checked })} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
-  if (page === "calendar" && prefs?.visible.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setCalendarMode("list")} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "calendar" && features.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setCalendarMode("list")} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
-  if (page === "history" && prefs?.visible.history) return <main className="phone-app history-screen">{mainHeader("Historial")}<section className="history-content"><p className="section-kicker">TUS ENTRENAMIENTOS</p><h1>Lo que venís haciendo.</h1>{historyLoading ? <p className="loading-copy">Cargando tu historial…</p> : history.length ? <div className="calendar-list">{history.map((day) => <div className="history-card" key={day.date}><p className="history-date">{dayLabel(day.date)}</p><strong>{day.title}</strong><div><span>{day.sets} series</span><span>{new Intl.NumberFormat("es-AR").format(day.volumeKg)} kg</span><span>{day.finished ? "Completado" : "En curso"}</span></div></div>)}</div> : <div className="quiet-empty"><p>Tu primer entrenamiento va a aparecer acá.</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "history" && features.history) return <main className="phone-app history-screen">{mainHeader("Historial")}<HistoryScreen showFood={features.food} />{bottomNav}</main>;
 
   if (page === "training" && session && activeExercise) return <main className="phone-app training-screen">
-    <header className="app-header"><button className="header-back" onClick={() => setPage("today")} aria-label="Volver a hoy">‹</button><div className="header-title"><span className="wordmark">GYM<span>AGENT</span></span><small>{session.title}</small></div><span className="session-progress-count">{completedSets}/{totalSets}</span></header>
+    <header className="app-header"><button className="header-back" onClick={() => navigate("today")} aria-label="Volver a hoy">‹</button><div className="header-title"><span className="wordmark">GYM<span>AGENT</span></span><small>{session.title}</small></div><span className="session-progress-count">{completedSets}/{totalSets}</span></header>
     <div className="session-progress-line"><span style={{ width: `${totalSets ? (completedSets / totalSets) * 100 : 0}%` }} /></div>
     <section className="exercise-screen"><div className="current-step"><p className="section-kicker">EJERCICIO {String(completedExercises + 1).padStart(2, "0")} DE {String(exercises.length).padStart(2, "0")}</p><button className="machine-button" onClick={() => void handleSwap()} disabled={swapping || saving}>{swapping ? "Buscando…" : "Máquina ocupada"}</button></div><p className="muscle-label">{activeExercise.exercise.muscleGroup}</p><h1 className="current-exercise-name">{activeExercise.exercise.name}</h1><p className="previous-record">{activeExercise.previous ? `La última: ${weightLabel(activeExercise.previous.weightKg)} × ${activeExercise.previous.reps}` : "Primera vez con este ejercicio"}</p>
       <div className="set-progress-row"><span>Serie <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
@@ -414,21 +435,12 @@ export default function Home() {
     {voiceFlow !== "closed" && <VoiceDialog flow={voiceFlow} text={voiceText} entry={voiceEntry} answer={voiceAnswer} error={voiceError} saving={saving} setAnswer={setVoiceAnswer} onAnswer={answerVoiceDetail} onFeel={confirmVoiceEntry} onClose={() => { stopListening.current?.(); setVoiceFlow("closed"); setVoiceError(""); }} />}
   </main>;
 
-  const restDay = Boolean(boot?.brief.isRestDay);
-  const doneToday = Boolean(boot?.doneToday);
   return <main className="phone-app today-screen">
     {homeHeader}
-    <section className="today-proposal"><p className="day-label">{activeDateLabel}</p><h1>{doneToday ? "Hoy ya entrenaste." : boot?.brief.title}</h1><p className="brief-headline">{boot?.brief.headline}</p></section>
-    <section className="week-stats"><div><strong>{boot?.streakDays ?? 0}</strong><span>{boot?.streakDays === 1 ? "día seguido" : "días seguidos"}</span></div><i /><div><strong>{boot?.weekDone ?? 0}<small>/{boot?.weekPlanned ?? 0}</small></strong><span>entrenos esta semana</span></div></section>
-    {visible?.coachTips && Boolean(boot?.brief.suggestions.length) && <section className="suggestions-section"><p className="section-kicker">PARA HOY</p>{boot?.brief.suggestions.map((suggestion) => <p className="suggestion-row" key={suggestion.exerciseName}><span>•</span>{suggestion.text}</p>)}</section>}
-
-    {doneToday ? <section className="day-state done-state"><span className="state-check">✓</span><h2>Buen laburo.</h2><p>Por hoy ya está. Mañana seguimos.</p></section> : restDay ? <section className="day-state rest-day-state"><p className="section-kicker">HOY</p><h2>Hoy descansás.</h2><p>Recuperar también es parte del entrenamiento.</p></section> : session ? <section className="today-session-card"><div className="session-summary-top"><span className="session-dot" /> ENTRENAMIENTO DE HOY <span className="session-duration">{exercises.length} ejercicios</span></div><div className="today-exercise-list">{exercises.map((exercise, index) => <div className="today-exercise" key={exercise.id}><span className="exercise-number">{exercise.sets.length >= exercise.targetSets ? "✓" : String(index + 1).padStart(2, "0")}</span><div className="today-exercise-main"><strong>{exercise.exercise.name}</strong><small>{exercise.exercise.muscleGroup}</small></div><span className="today-exercise-target">{exercise.targetSets} × {exercise.targetReps}<small>{weightLabel(exercise.targetWeightKg)}</small></span></div>)}</div><button className="button button-primary full-button start-button" onClick={() => setPage("training")}>{completedSets ? "Seguir entrenamiento" : "Empezar entrenamiento"} <span>→</span></button></section> : <section className="empty-state routine-empty"><span className="empty-dumbbell" aria-hidden="true">—●━━●—</span><p className="section-kicker">TU SESIÓN DE HOY</p><h2>No hay rutinas cargadas</h2><p className="state-copy">Cargá la rutina de hoy y te acompañamos serie a serie.</p><button className="button button-primary full-button" onClick={() => void startToday()} disabled={loading}>{loading ? "Cargando…" : "Cargar la rutina de hoy"} <span>→</span></button></section>}
-
-    {session && !doneToday && !restDay && visible?.voice && voiceSupported && activeExercise && <button className="voice-button home-voice-button" onClick={openVoice}><span className="mic-icon">●</span>Contá lo que hiciste</button>}
-    {visible?.calendar && <button className="today-calendar-link" onClick={() => void openCalendar()}>Ver calendario <span>→</span></button>}
+    {boot && <HomeScreen boot={boot} session={session} name={userName} features={features} busy={loading} onLoadRoutine={() => void startToday()} onTrain={() => navigate("training")} onNavigate={navigate} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {bottomNav}
-    {voiceFlow !== "closed" && <VoiceDialog flow={voiceFlow} text={voiceText} entry={voiceEntry} answer={voiceAnswer} error={voiceError} saving={saving} setAnswer={setVoiceAnswer} onAnswer={answerVoiceDetail} onFeel={confirmVoiceEntry} onClose={() => { stopListening.current?.(); setVoiceFlow("closed"); setVoiceError(""); }} />}
+    {tourOpen && boot && !loading && <Tour features={features} onDone={() => setTourOpen(false)} />}
   </main>;
 }
 

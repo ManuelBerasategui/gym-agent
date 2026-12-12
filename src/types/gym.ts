@@ -125,6 +125,7 @@ export type TemplateKey = "push" | "pull" | "legs";
 
 /** Encuesta inicial. */
 export type UserProfile = {
+  name: string | null;
   goal: "strength" | "hypertrophy" | "endurance" | null;
   daysPerWeek: number | null;
   heightCm: number | null;
@@ -182,6 +183,27 @@ export type HistoryDay = {
   finished: boolean;
 };
 
+/** Un día de la tira semanal de la pantalla principal (lunes a domingo). */
+export type WeekDay = {
+  date: string;
+  label: string; // "Lu"
+  day: number; // 11
+  isToday: boolean;
+  plannedTitle: string | null;
+  done: boolean;
+};
+
+/** Resumen para la pantalla de historial. */
+export type HistoryOverview = {
+  headline: string; // "Esta semana venís 3 de 4"
+  weekDone: number;
+  weekPlanned: number;
+  streakDays: number;
+  weeks: { label: string; sessions: number; volumeKg: number }[]; // últimas 8 semanas, de la más vieja a la actual
+  muscles: { name: string; sessions: number }[]; // últimos 30 días
+  days: HistoryDay[];
+};
+
 export type CalendarDay = {
   date: string;
   planned: TemplateKey | null; // qué tocaba según el plan
@@ -205,6 +227,8 @@ export type AgentBoot = {
   weekDone: number;
   weekPlanned: number;
   doneToday: boolean;
+  week: WeekDay[];
+  recent: HistoryDay[]; // últimos 3 entrenamientos (sin hoy)
 };
 
 // ---------- Chat con el agente ----------

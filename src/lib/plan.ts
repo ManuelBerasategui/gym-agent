@@ -36,6 +36,7 @@ const toPrefs = (r: any): UserPrefs => ({
   notificationsEnabled: r.notifications_enabled,
   notifyTime: r.notify_time,
   profile: {
+    name: r.display_name ?? null,
     goal: r.goal ?? null,
     daysPerWeek: r.days_per_week ?? null,
     heightCm: r.height_cm === null || r.height_cm === undefined ? null : Number(r.height_cm),
@@ -77,6 +78,7 @@ export async function setPrefs(patch: {
 export async function saveProfile(p: Partial<UserProfile>): Promise<UserPrefs> {
   await getPrefs();
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (p.name !== undefined) patch.display_name = p.name?.trim().slice(0, 40) || null;
   if (p.goal !== undefined) patch.goal = p.goal;
   if (p.daysPerWeek !== undefined) patch.days_per_week = p.daysPerWeek;
   if (p.heightCm !== undefined) patch.height_cm = p.heightCm;

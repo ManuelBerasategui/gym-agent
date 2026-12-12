@@ -1,0 +1,101 @@
+/* Estructura (layout) de inicio, historial, navegación y recorrido.
+   Colores solo con variables del tema para que el estilo visual se defina en globals.css. */
+
+/* Encabezado */
+.topBar{display:flex;align-items:center;gap:10px}
+.topTitle{flex:1;min-width:0}
+.back{width:36px;height:36px;border:0;background:transparent;color:inherit;font-size:28px;line-height:1;cursor:pointer}
+.avatar{flex:none;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--ink);font-size:16px;font-weight:800;cursor:pointer}
+.avatar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+
+/* Barra inferior con coach central */
+.nav{display:flex;align-items:flex-end;justify-content:space-around;padding:6px 6px calc(8px + env(safe-area-inset-bottom))}
+.navItem{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:6px 0;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:650;cursor:pointer}
+.navItem svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.navActive{color:var(--accent)}
+.coachButton{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;margin:-26px 4px 0;border:0;background:transparent;color:var(--ink);font-size:11px;font-weight:800;cursor:pointer}
+.coachButton svg{box-sizing:content-box;width:28px;height:28px;padding:16px;border-radius:50%;background:var(--accent);color:var(--paper);fill:currentColor;box-shadow:0 8px 22px rgba(0,0,0,.35),0 0 0 5px var(--paper)}
+.nav .coachButton span{display:block;min-width:0;height:auto;padding:0;background:none;font-size:11px;line-height:1.2}
+.nav .navItem svg,.nav .coachButton svg{flex:none}
+.coachActive svg{outline:2px solid var(--accent);outline-offset:6px}
+
+/* Inicio */
+.home{display:flex;flex-direction:column;gap:16px;padding:8px 0 110px}
+.greeting p{margin:0 0 4px;color:var(--muted);font-size:16px}
+.greeting h1{margin:0;font-size:30px;line-height:1.05;letter-spacing:-1px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;width:100%;padding:0;border:0;background:transparent;color:inherit;cursor:pointer}
+.weekDay{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0 7px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.weekDay small{color:var(--muted);font-size:10px;font-weight:700}
+.weekDay strong{font-size:17px}
+.weekDay i{height:12px;color:var(--accent);font-size:11px;font-style:normal;font-weight:900}
+.weekRest{opacity:.55}
+.weekDone{border-color:var(--accent)}
+.weekToday{border:2px solid var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.todayCard{display:flex;flex-direction:column;gap:6px;margin:0}
+.todayCard h2{margin:2px 0 0;font-size:28px;line-height:1.05;letter-spacing:-1px}
+.todayCard .button{margin-top:10px}
+.progress{height:6px;margin-top:6px;border-radius:3px;background:rgba(0,0,0,.18);overflow:hidden}
+.progress span{display:block;height:100%;background:currentColor}
+.block{display:block;width:100%;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:inherit;text-align:left}
+.blockHead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+.blockHead h3{margin:0;font-size:15px}
+.blockHead small{color:var(--muted);font-size:11px}
+.blockHead button,.more{border:0;background:transparent;color:var(--accent);font-size:12px;font-weight:800;cursor:pointer}
+.more{display:block;margin:8px auto 0}
+.recentRow{display:grid;grid-template-columns:62px 1fr auto;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.recentRow:first-of-type{border-top:0}
+.recentRow strong{display:block;font-size:13px}
+.recentRow>small{color:var(--muted);font-size:11px;text-align:right}
+.recentDate{color:var(--muted);font-size:11px;font-weight:700;text-transform:capitalize}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.chips em{padding:2px 7px;border-radius:9px;background:var(--soft);color:var(--ink);font-size:10px;font-style:normal}
+.foodRow{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.foodRow h3{margin:0 0 3px;font-size:15px}
+.foodRow p{margin:0;color:var(--muted);font-size:12px}
+.foodRow>strong{font-size:22px;white-space:nowrap}
+.foodRow>strong small{color:var(--muted);font-size:11px}
+
+/* Historial */
+.history{display:flex;flex-direction:column;gap:14px;padding:8px 0 110px}
+.historyHead h1{margin:6px 0 0;font-size:26px;line-height:1.1;letter-spacing:-.8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats>div{display:flex;flex-direction:column;gap:3px;padding:12px 10px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.stats strong{color:var(--accent);font-size:22px;line-height:1}
+.stats strong small{color:var(--muted);font-size:12px}
+.stats span{color:var(--muted);font-size:10px}
+.bars{position:relative;display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:16px}
+.barCol{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%}
+.barCol small{color:var(--muted);font-size:9px;white-space:nowrap}
+.bar{position:relative;display:block;width:100%;max-width:28px;min-height:3px;border-radius:6px 6px 2px 2px;background:var(--line)}
+.bar b{position:absolute;top:-15px;left:0;right:0;color:var(--muted);font-size:10px;text-align:center}
+.barGoal{background:var(--soft)}
+.barNow{background:var(--accent)}
+.barsFood .bar{max-width:22px}
+.goalLine{position:absolute;left:0;right:0;margin-bottom:21px;border-top:1px dashed var(--muted);opacity:.6}
+.hbar{display:grid;grid-template-columns:70px 1fr 22px;align-items:center;gap:8px;padding:5px 0;font-size:12px}
+.hbar i{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.hbar i b{display:block;height:100%;border-radius:4px;background:var(--accent)}
+.hbar small{color:var(--muted);text-align:right}
+
+/* Encuesta: funciones */
+.features{display:grid;gap:9px}
+.feature{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer}
+.feature input{width:22px;height:22px;accent-color:var(--accent)}
+.feature strong{display:block;font-size:14px}
+.feature small{color:var(--muted);font-size:12px}
+.nameInput{width:100%;height:56px;padding:0 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font-size:20px}
+
+/* Recorrido */
+.tour{position:fixed;inset:0;z-index:50}
+.tourShade{position:absolute;inset:0;background:rgba(0,0,0,.7)}
+.tourRing{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(0,0,0,.72);outline:2px solid var(--accent);transition:all .25s ease;pointer-events:none}
+.tourCard{position:fixed;left:50%;width:min(340px,calc(100vw - 32px));transform:translateX(-50%);padding:18px;border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.tourCard small{color:var(--accent);font-size:11px;font-weight:800}
+.tourCard h2{margin:6px 0;font-size:20px}
+.tourCard p{margin:0 0 14px;color:var(--muted);font-size:14px;line-height:1.45}
+.tourCard>div{display:flex;justify-content:flex-end;align-items:center;gap:10px}
+.tourCard .button{min-height:44px;padding:0 18px}
+.tourSkip{border:0;background:transparent;color:var(--muted);font-size:13px;cursor:pointer}
+
+@media (prefers-reduced-motion:reduce){.tourRing{transition:none}}
+.nav .coachButton{flex:none;min-width:72px;color:var(--ink);font-size:11px}
