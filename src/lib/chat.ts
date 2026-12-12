@@ -282,8 +282,7 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
     const s = await routineToToday(key);
     const goalLabel = strengthGoal ? "fuerza" : enduranceGoal ? "resistencia" : "ganar músculo";
     const frequency = prefs.profile.daysPerWeek ? ` para entrenar ${prefs.profile.daysPerWeek} días por semana` : "";
-    const first = s.exercises.find((e) => e.sets.length < e.targetSets);
-    return say(`Listo, armé y guardé tu rutina de ${GROUP_NAMES[key]} para ${goalLabel}${frequency}. Ya está en Hoy y en Mi rutina: ${s.exercises.map((e) => `${e.exercise.name} ${e.targetSets}×${e.targetReps}`).join(", ")}. Arrancá con ${first?.exercise.name} y contame cómo te fue.`, s);
+    return say(`Listo. Te armé y guardé la rutina de ${GROUP_NAMES[key]} para ${goalLabel}${frequency}. Tocá “Ver rutina” para revisar los ejercicios y sus objetivos antes de empezar.`, s);
   }
   return null;
 }

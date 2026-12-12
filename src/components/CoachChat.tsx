@@ -14,13 +14,14 @@ type Props = {
   session: Session | null;
   onSession: (session: Session | null) => void; // refrescar la app cuando el coach cambia algo
   onStartTraining?: () => void;
+  onViewRoutine?: () => void;
   onFinished?: () => void;
   onRestTimer?: (seconds: number) => void;
   conversationScope?: string;
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onStartTraining, onFinished, onRestTimer, conversationScope }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onViewRoutine, onFinished, onRestTimer, conversationScope }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
@@ -161,11 +162,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   return (
     <div className={css.wrap}>
       <h1 className={css.head}>Tu coach</h1>
-      {current && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
-      {session && onStartTraining && <section className={css.routineCard} aria-label="Rutina guardada para hoy">
-        <span>RUTINA LISTA EN HOY</span><strong>{session.title}</strong><small>{session.exercises.length} ejercicios · queda guardada en tu cuenta</small>
-        <button onClick={onStartTraining}>{session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}<b aria-hidden="true">→</b></button>
-      </section>}
+      {current && onStartTraining && !onViewRoutine && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
       <div className={css.scroll} aria-live="polite">
         {!chatReady && <p className={css.restoreNote}>Recuperando lo último que hablaste…</p>}
         {messages.length === 0 && chatReady && !session && <>
@@ -188,6 +185,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         </>}
         {messages.map((m, i) => <div key={i} className={`${css.msg} ${m.role === "user" ? css.user : css.agent}`}>{m.text}</div>)}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
+        {session && (onViewRoutine || onStartTraining) && <button className={css.viewRoutine} onClick={onViewRoutine ?? onStartTraining}>
+          <span>{onViewRoutine ? "Ver rutina" : session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}</span><b aria-hidden="true">→</b>
+        </button>}
         <div ref={end} />
       </div>
       {messages.length > 0 && session && <div className={css.chips}>
