@@ -238,10 +238,19 @@ export type ChatMessage = { role: "user" | "agent"; text: string };
 export type ChatState = {
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | "routine_group" | null;
+  asking: "exercise" | "weight" | "reps" | "routine_group" | "routine_exercises" | null;
   /** Rutina dictada que espera saber de qué grupo es. */
-  routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean } | null;
+  routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey } | null;
 };
 /** Ejercicio entendido de una rutina dictada, todavía sin guardar. */
 export type ParsedRoutineItem = { name: string; sets: number; reps: number; weightKg: number | null; known: boolean };
 export const EMPTY_CHAT: ChatState = { pending: null, asking: null };
+
+/** Propuesta del coach para mejorar la rutina. Nunca se aplica sola: el usuario acepta o descarta. */
+export type ProposalKind = "swap" | "rotate" | "add_set" | "add_reps";
+export type CoachProposal = {
+  id: string; kind: ProposalKind; routineKey: TemplateKey;
+  exerciseId: string; exerciseName: string;
+  toExerciseId?: string; toExerciseName?: string;
+  message: string;
+};

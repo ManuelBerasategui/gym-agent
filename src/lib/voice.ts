@@ -123,6 +123,40 @@ export function speechSupported(): boolean {
 }
 
 /** Escucha una frase en español argentino. Devuelve una función para cortar. */
+/**
+ * Grabar mientras se mantiene apretado (como WhatsApp). Escucha sin cortar en las pausas
+ * y, al llamar a la función devuelta, entrega todo lo dicho junto. cancel=true descarta.
+ */
+export function listenHold(onDone: (text: string) => void, onError?: (error: string) => void): (cancel?: boolean) => void {
+  const Rec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  if (!Rec) { onError?.("Este navegador no soporta voz. Probá con Chrome."); return () => {}; }
+  const finals: string[] = []; let interim = ""; let holding = true; let cancelled = false; let delivered = false;
+  let rec: any = null;
+  const deliver = () => {
+    if (delivered || cancelled) return;
+    delivered = true;
+    const text = [...finals, interim].join(" ").replace(/\s+/g, " ").trim();
+    if (text) onDone(text); else onError?.("No te escuché. Mantené apretado mientras hablás.");
+  };
+  const start = () => {
+    rec = new Rec();
+    rec.lang = "es-AR"; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = (e: any) => {
+      interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finals.push(t); else interim += t;
+      }
+    };
+    rec.onerror = (e: any) => { if (e.error === "not-allowed" || e.error === "service-not-allowed") { cancelled = true; holding = false; onError?.("Necesito permiso para usar el micrófono."); } };
+    // Algunos celulares cortan solos en una pausa: si todavía está apretado, seguimos escuchando.
+    rec.onend = () => { if (holding && !cancelled) { if (interim) { finals.push(interim); interim = ""; } try { start(); } catch { holding = false; deliver(); } } else deliver(); };
+    rec.start();
+  };
+  try { start(); } catch { onError?.("No pude abrir el micrófono."); }
+  return (cancel = false) => { holding = false; cancelled = cancel; try { rec?.stop(); } catch { deliver(); } };
+}
+
 export function listen(onResult: (text: string) => void, onEnd?: (error?: string) => void): () => void {
   const Rec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
   if (!Rec) { onEnd?.("Este navegador no soporta voz. Probá con Chrome."); return () => {}; }

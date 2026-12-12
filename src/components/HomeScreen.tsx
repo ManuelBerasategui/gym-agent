@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { musclesOf } from "@/lib/agent";
 import { getFoodDiary } from "@/lib/food";
-import type { AgentBoot, Session } from "@/types/gym";
+import { acceptProposal, dismissProposal, getProposal } from "@/lib/proposals";
+import type { AgentBoot, CoachProposal, Session } from "@/types/gym";
 import type { AppPage, Features } from "./AppShell";
 import css from "./Structure.module.css";
 
@@ -23,6 +24,18 @@ type Props = {
 
 /** Pantalla principal: saludo, semana, lo de hoy con un solo botón, últimos entrenamientos y comida. */
 export default function HomeScreen({ boot, session, name, features, busy, onLoadRoutine, onTrain, onNavigate }: Props) {
+  const [proposal, setProposal] = useState<CoachProposal | null>(null);
+  const [proposalDone, setProposalDone] = useState("");
+  const [deciding, setDeciding] = useState(false);
+  useEffect(() => { getProposal().then(setProposal).catch(() => setProposal(null)); }, []);
+  async function decide(yes: boolean) {
+    if (!proposal) return;
+    setDeciding(true);
+    try {
+      if (yes) setProposalDone(await acceptProposal(proposal));
+      else { await dismissProposal(proposal.id); setProposal(null); }
+    } catch { setProposalDone("No se pudo guardar. Probá de nuevo."); } finally { setDeciding(false); }
+  }
   const [food, setFood] = useState<{ kcal: number; protein: number; meals: number } | null>(null);
   useEffect(() => {
     if (!features.food) return;
@@ -59,6 +72,17 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       {session && !boot.doneToday && total > 0 && <div className={css.progress} aria-label={`${done} de ${total} series`}><span style={{ width: `${(done / total) * 100}%` }} /></div>}
       {today.action && <button className="button button-primary full-button" onClick={today.action.run} disabled={busy}>{today.action.label} <span aria-hidden="true">→</span></button>}
     </article>
+
+    {proposal && <section className={`${css.block} ${css.proposal}`} aria-label="Sugerencia del coach">
+      <small>TU COACH SUGIERE</small>
+      <p>{proposal.message}</p>
+      {proposalDone
+        ? <strong className={css.proposalDone}>{proposalDone}</strong>
+        : <div className={css.proposalActions}>
+            <button className="button button-secondary" disabled={deciding} onClick={() => void decide(false)}>Ahora no</button>
+            <button className="button button-primary" disabled={deciding} onClick={() => void decide(true)}>Dale</button>
+          </div>}
+    </section>}
 
     <button className={`${css.block} ${css.routineLink}`} onClick={() => onNavigate("routine")}>
       <div><h3>Mi rutina</h3><p>Qué hacés cada día, series y repeticiones.</p></div><span aria-hidden="true">›</span>

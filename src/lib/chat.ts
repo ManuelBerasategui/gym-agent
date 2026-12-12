@@ -1,7 +1,8 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, finishSession } from "@/lib/gym";
 import { createRoutine, findTodaySession, TEMPLATES } from "@/lib/plan";
-import { argDay, daysLabel, detectDays, detectGroup, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
+import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
+import { setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, VoiceEntry } from "@/types/gym";
@@ -76,6 +77,38 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
     const key = detectGroup(userText);
     if (!key) return { reply: "¿Es de piernas, pecho y hombros, espalda o cuerpo completo?", state, session };
     return storeRoutine(key, state.routineDraft.items, state.routineDraft.days, state.routineDraft.today, session);
+  }
+  // "agregame para los martes pecho, hombro y tríceps" / "sacame los jueves" / "los viernes piernas"
+  {
+    const days = detectDays(userText);
+    const group = detectGroup(userText);
+    const hasNumbers = /\d|\b(series?|por|x)\b/.test(wordsToDigits(userText));
+    const remove = /(saca|quita|borra|elimina|libera|descanso|no entreno|no voy)/.test(t);
+    if (days.length && !hasNumbers && (group || remove)) {
+      const plan = Object.fromEntries(days.map((d) => [d, remove ? null : group])) as Partial<Record<DayKey, TemplateKey | null>>;
+      await setPrefs({ plan });
+      const r = group && !remove ? await getRoutine(group) : null;
+      if (remove) return { reply: `Listo, ${daysLabel(days)} quedan de descanso.`, state: EMPTY_CHAT, session };
+      const today = days.includes(argDay(0));
+      if (r && r.custom) {
+        const s2 = today ? await routineToToday(group!) : session;
+        return { reply: `Listo, ${daysLabel(days)} te toca ${GROUP_NAMES[group!]}, con tu rutina:\n${r.items.map((i) => `• ${routineLine(i)}`).join("\n")}\nSi querés cambiar algo, decímelo.`, state: EMPTY_CHAT, session: s2, routine: r, routineToday: today };
+      }
+      return {
+        reply: `Dale, ${daysLabel(days)} ${GROUP_NAMES[group!]}. ¿Qué ejercicios hacés? Decime cada uno con series y repeticiones, por ejemplo: "jalón 4x10 con 40, remo 3x12".\nSi no tenés una, decime "armala vos" y te dejo una.`,
+        state: { pending: null, asking: "routine_exercises", routineDraft: { items: [], days, today, key: group! } }, session,
+      };
+    }
+  }
+  if (state.asking === "routine_exercises" && state.routineDraft?.key) {
+    const d = state.routineDraft, key = d.key!;
+    if (/(armala|armamela|arma vos|hacela vos|no se|no tengo|cualquiera|elegi vos|recomenda|la que quieras|predeterminad)/.test(t)) {
+      const r = await getRoutine(key);
+      const s2 = d.today ? await routineToToday(key) : session;
+      return { reply: `Te dejo esta para ${GROUP_NAMES[key]}:\n${r.items.map((i) => `• ${routineLine(i)}`).join("\n")}\nLa vamos ajustando con lo que hagas. Si querés cambiar un ejercicio, decímelo.`, state: EMPTY_CHAT, session: s2, routine: r, routineToday: d.today };
+    }
+    const got = parseRoutine(userText);
+    if (got.length) return storeRoutine(key, got, d.days, d.today, session);
   }
   const items = parseRoutine(userText);
   const saysDone = /(hice|termine|acabo|acabe|complete|meti|ya fueron)/.test(t);

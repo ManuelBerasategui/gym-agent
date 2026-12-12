@@ -163,3 +163,9 @@
 .routineActions{display:flex;gap:8px}.routineActions>*{flex:1}
 .routineHint{color:var(--muted);font-size:12px}
 .routineSub{margin:8px 0 0;font-size:13px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+/* Sugerencia del coach */
+.proposal{display:grid;gap:8px;margin-bottom:12px;border-color:var(--accent);background:linear-gradient(180deg,var(--soft),var(--surface))}
+.proposal small{color:var(--accent-dark);font-size:10px;font-weight:900;letter-spacing:.08em}
+.proposal p{margin:0;font-size:14px;line-height:1.45;color:var(--ink)}
+.proposalActions{display:flex;gap:8px}.proposalActions>*{flex:1}
+.proposalDone{font-size:13px;color:var(--accent-dark)}

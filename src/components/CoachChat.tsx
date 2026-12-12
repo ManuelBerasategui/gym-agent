@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { sendToCoach } from "@/lib/chat";
 import { ensureAuth } from "@/lib/gym";
-import { listen, speechSupported } from "@/lib/voice";
+import { listen, listenHold, speechSupported } from "@/lib/voice";
 import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
@@ -108,6 +108,28 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     stop.current = listen((t) => void send(mode === "routine" ? `Tengo una rutina para hoy. Quiero que la cargues: ${t}` : t), () => setListening(false));
   }
 
+  // Botón del micrófono: mantener apretado graba, soltar envía. Deslizar afuera cancela.
+  const hold = useRef<{ stop: (cancel?: boolean) => void; at: number } | null>(null);
+  const [holdHint, setHoldHint] = useState("");
+  function holdStart(e: React.PointerEvent<HTMLButtonElement>) {
+    e.preventDefault();
+    if (hold.current) return;
+    if (!speechSupported()) { setMessages((m) => [...m, { role: "agent", text: "Este navegador no permite dictar. Escribime o probá con Chrome." }]); return; }
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no hace falta */ }
+    setHoldHint(""); setListening(true);
+    const stopRec = listenHold((t) => { setListening(false); void send(t); }, (err) => { setListening(false); setHoldHint(err); });
+    hold.current = { stop: stopRec, at: Date.now() };
+  }
+  function holdEnd(cancel: boolean) {
+    const h = hold.current; if (!h) return;
+    hold.current = null;
+    const quick = Date.now() - h.at < 400;
+    h.stop(cancel || quick);
+    setListening(false);
+    if (quick && !cancel) setHoldHint("Mantené apretado para grabar y soltá para enviar.");
+    else if (cancel) setHoldHint("Grabación cancelada.");
+  }
+
   function tellExistingRoutine() {
     if (boot.prefs.visible.voice && speechSupported()) {
       void send("Tengo una rutina y quiero contártela por voz.");
@@ -157,11 +179,17 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       {messages.length > 0 && session && <div className={css.chips}>
         {["Máquina ocupada", "¿Cuánto peso uso?", "Deshacer", "Terminé"].map((q) => <button key={q} disabled={busy} onClick={() => send(q)}>{q}</button>)}
       </div>}
+      {(listening || holdHint) && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Grabando… soltá para enviar" : holdHint}</p>}
       <form className={css.bar} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
         <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
         {text.trim() || boot.prefs.visible.voice === false
           ? <button className={css.round} disabled={!chatReady || busy || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
-          : <button type="button" className={`${css.round} ${listening ? css.on : ""}`} disabled={!chatReady || busy} onClick={() => mic()} aria-label={listening ? "Dejar de escuchar" : "Hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
+          : <button type="button" className={`${css.round} ${css.hold} ${listening ? css.on : ""}`} disabled={!chatReady || busy}
+              onPointerDown={holdStart} onPointerUp={() => holdEnd(false)} onPointerCancel={() => holdEnd(true)}
+              onPointerLeave={(e) => { if (e.buttons) holdEnd(true); }} onContextMenu={(e) => e.preventDefault()}
+              onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); holdStart(e as unknown as React.PointerEvent<HTMLButtonElement>); } }}
+              onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") holdEnd(false); }}
+              aria-label={listening ? "Grabando: soltá para enviar" : "Mantené apretado para hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
       </form>
     </div>
   );
