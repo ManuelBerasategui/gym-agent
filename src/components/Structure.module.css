@@ -144,3 +144,4 @@
 .tourRing{border-radius:22px;outline:3px solid var(--accent);outline-offset:0}
 .tourAgain{margin-top:18px}
 .tourCard>.tourDots{justify-content:flex-start}
+.coachPage{padding-bottom:calc(128px + env(safe-area-inset-bottom))!important}

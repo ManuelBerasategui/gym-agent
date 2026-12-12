@@ -414,7 +414,7 @@ export default function Home() {
 
   if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>series</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>kg movidos</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.sets} series {item.improved ? "· mejoraste" : ""}</small></div><span>Próxima vez: {weightLabel(item.nextStartWeightKg)}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
-  if (page === "coach" && boot && features.coach) return <main className="phone-app coach-screen"><CoachChat boot={boot} session={session} onSession={(next) => {
+  if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
     setSession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
   }} />{bottomNav}</main>;
