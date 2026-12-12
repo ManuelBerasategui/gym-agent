@@ -1,71 +1,152 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { sendToCoach } from "@/lib/chat";
+import { ensureAuth } from "@/lib/gym";
 import { listen, speechSupported } from "@/lib/voice";
 import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
 
+type SavedConversation = { messages: ChatMessage[]; state: ChatState; date: string; sessionId: string | null };
+
 type Props = {
   boot: AgentBoot;
   session: Session | null;
   onSession: (session: Session | null) => void; // refrescar la app cuando el coach cambia algo
+  onStartTraining?: () => void;
   onFinished?: () => void;
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onFinished }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onFinished }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
+  const [chatReady, setChatReady] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const storeKey = useRef<string | null>(null);
+  const initialContext = useRef({ date: boot.brief.date, sessionId: session?.id ?? null });
   useEffect(() => { if (messages.length) end.current?.scrollIntoView({ block: "end" }); }, [messages, busy]);
   useEffect(() => () => stop.current?.(), []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void ensureAuth().then((userId) => {
+      const key = `gym-agent-coach-v1:${userId}`;
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          const saved = JSON.parse(raw) as SavedConversation;
+          if (Array.isArray(saved.messages)) {
+            if (!cancelled) setMessages(saved.messages.slice(-80));
+            if (saved.date === initialContext.current.date && saved.sessionId === initialContext.current.sessionId && saved.state?.pending !== undefined && !cancelled) {
+              setState(saved.state);
+            }
+          }
+        }
+      } catch { /* Si el almacenamiento local está dañado, el chat sigue disponible. */ }
+      if (!cancelled) { storeKey.current = key; setChatReady(true); }
+    }).catch(() => { if (!cancelled) setChatReady(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!chatReady || !storeKey.current) return;
+    try {
+      const saved: SavedConversation = { messages: messages.slice(-80), state, date: boot.brief.date, sessionId: session?.id ?? null };
+      window.localStorage.setItem(storeKey.current, JSON.stringify(saved));
+    } catch { /* La conversación sigue funcionando aunque el dispositivo no permita guardarla. */ }
+  }, [boot.brief.date, chatReady, messages, session?.id, state]);
+
   const current = session?.exercises.find((e) => e.sets.length < e.targetSets) ?? null;
   const { brief } = boot;
+  const profile = boot.prefs.profile;
+  const goalLabel = profile.goal === "strength" ? "ganar fuerza" : profile.goal === "hypertrophy" ? "ganar músculo" : profile.goal === "endurance" ? "mejorar mi resistencia" : null;
+  const profileDetails = [
+    goalLabel,
+    profile.daysPerWeek ? `puedo ir ${profile.daysPerWeek} días por semana` : null,
+    profile.heightCm ? `mido ${profile.heightCm} cm` : null,
+    profile.weightKg ? `peso ${String(profile.weightKg).replace(".", ",")} kg` : null,
+  ].filter(Boolean).join(", ");
+  const buildRoutineText = `Quiero que me armes una rutina de ${brief.isRestDay ? "cuerpo completo" : brief.title.toLowerCase()} teniendo en cuenta mi perfil${profileDetails ? `: ${profileDetails}` : ""}. Guardala para poder empezar ahora y verla en Hoy.`;
 
   async function send(raw: string) {
     const value = raw.trim();
-    if (!value || busy) return;
+    if (!value || busy || !chatReady) return;
     const next: ChatMessage[] = [...messages, { role: "user", text: value }];
     setMessages(next); setText(""); setBusy(true);
+    persistConversation(next, state, session?.id ?? null);
     try {
       const r = await sendToCoach(next, state, { session, brief, currentExerciseId: current?.id });
       setState(r.state); onSession(r.finished ? null : r.session);
-      setMessages([...next, { role: "agent", text: r.reply }]);
+      const completed = [...next, { role: "agent" as const, text: r.reply }];
+      setMessages(completed);
+      persistConversation(completed, r.state, r.session?.id ?? null);
       if (r.finished) onFinished?.();
     } catch {
-      setMessages([...next, { role: "agent", text: "No pude conectarme. Revisá tu conexión y probá de nuevo." }]);
+      const failed = [...next, { role: "agent" as const, text: "No pude conectarme. Revisá tu conexión y probá de nuevo." }];
+      setMessages(failed);
+      persistConversation(failed, state, session?.id ?? null);
     } finally { setBusy(false); }
   }
-  function mic() {
+
+  function persistConversation(nextMessages: ChatMessage[], nextState: ChatState, sessionId: string | null) {
+    if (!storeKey.current) return;
+    try {
+      const saved: SavedConversation = { messages: nextMessages.slice(-80), state: nextState, date: boot.brief.date, sessionId };
+      window.localStorage.setItem(storeKey.current, JSON.stringify(saved));
+    } catch { /* El historial remoto se integrará con el contrato de conversación de Supabase. */ }
+  }
+  function mic(mode: "routine" | "chat" = "chat") {
     if (listening) { stop.current?.(); return; }
     if (!speechSupported()) { setMessages((m) => [...m, { role: "agent", text: "Este navegador no permite dictar. Escribime o probá con Chrome." }]); return; }
     setListening(true);
-    stop.current = listen((t) => void send(t), () => setListening(false));
+    stop.current = listen((t) => void send(mode === "routine" ? `Tengo una rutina para hoy. Quiero que la cargues: ${t}` : t), () => setListening(false));
   }
 
-  const main = session ? "Arrancar el entrenamiento" : brief.isRestDay ? "Armar mi rutina" : `Armar ${brief.title.toLowerCase()}`;
-  const mainText = session ? "¿Qué toca hoy?" : brief.isRestDay ? "Armame una rutina" : `Armame una rutina de ${brief.title.toLowerCase()}`;
+  function tellExistingRoutine() {
+    if (boot.prefs.visible.voice && speechSupported()) {
+      void send("Tengo una rutina y quiero contártela por voz.");
+      return;
+    }
+    setText("Tengo una rutina y quiero contártela: ");
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  const mainText = session ? "¿Qué toca hoy?" : buildRoutineText;
   const ideas = session
     ? ["¿Cuánto peso uso?", "La máquina está ocupada", "Quiero cambiar la rutina"]
-    : ["Es mi primera vez, armame algo simple", "¿Cuántos días por semana entreno?", "Hoy quiero entrenar piernas"];
+    : [];
 
   return (
     <div className={css.wrap}>
       <h1 className={css.head}>Tu coach</h1>
       {current && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
+      {session && onStartTraining && <section className={css.routineCard} aria-label="Rutina guardada para hoy">
+        <span>RUTINA LISTA EN HOY</span><strong>{session.title}</strong><small>{session.exercises.length} ejercicios · queda guardada en tu cuenta</small>
+        <button onClick={onStartTraining}>{session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}<b aria-hidden="true">→</b></button>
+      </section>}
       <div className={css.scroll} aria-live="polite">
-        {messages.length === 0 && <>
+        {!chatReady && <p className={css.restoreNote}>Recuperando lo último que hablaste…</p>}
+        {messages.length === 0 && chatReady && !session && <>
           <div className={css.hello}>
-            <h2>{brief.isRestDay ? "Hoy te toca descansar" : `Hoy toca ${brief.title.toLowerCase()}`}</h2>
-            <p>{brief.isRestDay ? "Si igual tenés ganas, armamos algo." : brief.headline}</p>
+            <h2>¿Ya tenés una rutina?</h2>
+            <p>Podés contársela al coach o pedirle que te arme una con tus objetivos y tus datos.</p>
           </div>
-          <button className={css.cta} disabled={busy} onClick={() => send(mainText)}>{main}</button>
+          {boot.prefs.visible.voice && speechSupported()
+            ? <button className={css.ask} disabled={busy} onClick={() => mic("routine")}><span><strong>Ya tengo una rutina</strong><small>Contásela al coach por voz</small></span><b aria-hidden="true">🎙</b></button>
+            : <button className={css.ask} disabled={busy} onClick={tellExistingRoutine}><span><strong>Ya tengo una rutina</strong><small>Contale qué ejercicios hacés</small></span><b aria-hidden="true">→</b></button>}
+          <button className={`${css.ask} ${css.buildOption}`} disabled={busy} onClick={() => send(buildRoutineText)}><span><strong>Quiero que me la arme</strong><small>Usamos tus objetivos y tus datos</small></span><b aria-hidden="true">→</b></button>
+        </>}
+        {messages.length === 0 && chatReady && session && <>
+          <div className={css.hello}>
+            <h2>{brief.isRestDay ? "¿Qué hacemos hoy?" : `Hoy toca ${brief.title.toLowerCase()}`}</h2>
+            <p>{brief.isRestDay ? "Tu rutina está lista para empezar." : brief.headline}</p>
+          </div>
           <p className={css.label}>O preguntame</p>
           {ideas.map((q) => <button key={q} className={css.ask} onClick={() => send(q)}>{q}<span aria-hidden>→</span></button>)}
         </>}
@@ -77,10 +158,10 @@ export default function CoachChat({ boot, session, onSession, onFinished }: Prop
         {["Máquina ocupada", "¿Cuánto peso uso?", "Deshacer", "Terminé"].map((q) => <button key={q} disabled={busy} onClick={() => send(q)}>{q}</button>)}
       </div>}
       <form className={css.bar} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-        <input aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} onChange={(e) => setText(e.target.value)} />
+        <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
         {text.trim() || boot.prefs.visible.voice === false
-          ? <button className={css.round} disabled={busy || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
-          : <button type="button" className={`${css.round} ${listening ? css.on : ""}`} disabled={busy} onClick={mic} aria-label={listening ? "Dejar de escuchar" : "Hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
+          ? <button className={css.round} disabled={!chatReady || busy || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+          : <button type="button" className={`${css.round} ${listening ? css.on : ""}`} disabled={!chatReady || busy} onClick={() => mic()} aria-label={listening ? "Dejar de escuchar" : "Hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
       </form>
     </div>
   );

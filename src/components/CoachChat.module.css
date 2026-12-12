@@ -24,3 +24,9 @@
 .chips button { border-color:#cbe9d8; background:#fff; color:#27734f; }
 .bar input { border-color:#e0e7eb; background:#fff; color:#1c2630; }.round { border-radius:18px; }
 .on { background:#c8372d; color:#fff; }
+.restoreNote { margin:12px 10px; color:#82909b; font-size:12px; text-align:center; }
+.ask { align-items:center; min-height:76px; }.ask>span { display:flex; flex-direction:column; gap:5px; color:#26343e; }.ask strong { color:#26343e; font-size:15px; }.ask small { color:#87939e; font-size:11px; font-weight:500; }.ask>b { color:#188e59; font-size:21px; }
+.buildOption { background:#e6f7ed; }.buildOption>span strong { color:#176b45; }
+.routineCard { display:flex; flex-direction:column; gap:6px; margin:10px 17px 2px; padding:15px; border-radius:18px; background:#fff; box-shadow:0 7px 20px #2634460a; }
+.routineCard>span { color:#238256; font-size:9px; font-weight:800; letter-spacing:.8px; }.routineCard>strong { color:#24313b; font-size:15px; }.routineCard>small { color:#82909b; font-size:11px; }
+.routineCard button { min-height:44px; display:flex; align-items:center; justify-content:space-between; margin-top:5px; padding:0 13px; border:0; border-radius:13px; background:#26c876; color:white; font-size:12px; font-weight:750; }.routineCard button b { font-size:19px; }

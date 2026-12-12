@@ -9,9 +9,8 @@ type Step = { target: string; title: string; text: string };
 
 function stepsFor(f: Features): Step[] {
   return [
-    { target: "home", title: "Bienvenido a tu inicio", text: "Acá ves qué te toca hoy y arrancás el entrenamiento con un toque." },
     { target: "week", title: "Tu semana", text: f.calendar ? "Los días con tilde son los que ya entrenaste. Tocá la semana para ver el calendario." : "Los días con tilde son los que ya entrenaste." },
-    ...(f.coach ? [{ target: "nav-coach", title: "Hablá con tu coach", text: "Contale qué hiciste, por voz o por escrito, y lo anota por vos. También te arma rutinas." }] : []),
+    ...(f.coach ? [{ target: "nav-coach", title: "Hablá con tu coach", text: "Empezá por acá: contale la rutina que ya tenés o pedile que te arme una con tus datos. Después le contás qué hiciste y lo anota." }] : []),
     ...(f.food ? [{ target: "nav-food", title: "Comida", text: "Anotá qué comiste y te mostramos calorías y proteínas." }] : []),
     ...(f.history ? [{ target: "nav-history", title: "Tu progreso", text: "Gráficos de cómo venís: constancia, músculos y comida." }] : []),
     { target: "profile", title: "Tu perfil", text: "Desde acá cambiás tus datos y activás más funciones cuando quieras." },
