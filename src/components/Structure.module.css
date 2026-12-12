@@ -149,6 +149,14 @@
 .routineLink{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;cursor:pointer}
 .routineLink h3{margin:0;font-size:15px}.routineLink p{margin:2px 0 0;color:var(--muted);font-size:12px}
 .routineLink span{color:var(--accent);font-size:24px;font-weight:800}
+.reservation{margin:-2px 0 14px;background:linear-gradient(135deg,#fff 0%,#fff7f2 100%);border-color:#f0d7cb}
+.reservationTop{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.reservationIcon{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:13px;background:#ffede5;color:var(--accent)}
+.reservationIcon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.reservationTop small{color:var(--accent);font-size:8px;font-weight:800;letter-spacing:1px}
+.reservationTop h3{margin:3px 0;font-size:14px;letter-spacing:-.2px}
+.reservationTop p{margin:0;color:var(--muted);font-size:11px}
+.reservation .button{min-height:43px;font-size:12px}
 .routineList{display:grid;gap:12px;padding:4px 18px calc(120px + env(safe-area-inset-bottom))}
 .routineCoach{display:grid;gap:4px;background:var(--soft);border-color:transparent;cursor:pointer}
 .routineCoach strong{font-size:15px}.routineCoach span{color:var(--ink);font-size:13px;line-height:1.4;opacity:.8}

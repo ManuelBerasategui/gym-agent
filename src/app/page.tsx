@@ -16,12 +16,13 @@ import { demoRequested, loadDemoHistory } from "@/lib/demo";
 import { bootAgent, getCalendar, interpretVoice } from "@/lib/agent";
 import { finishSession, logSet, swapExercise } from "@/lib/gym";
 import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
-import { listen, logVoiceEntry, speechSupported } from "@/lib/voice";
+import { listenHold, logVoiceEntry, speechSupported } from "@/lib/voice";
 import type { AgentBoot, CalendarDay, DayKey, Feel, Session, SessionSummary, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
 
 type Page = AppPage;
 type Goal = "strength" | "hypertrophy" | "endurance";
-type Survey = { name: string; goal: Goal | null; daysPerWeek: number | null; heightCm: string; weightKg: string; features?: Features };
+type TrainingMode = "weights" | "calisthenics" | "cardio";
+type Survey = { name: string; goal: Goal | null; trainingModes?: TrainingMode[]; daysPerWeek: number | null; heightCm: string; weightKg: string; features?: Features };
 type VoiceFlow = "closed" | "listening" | "missing" | "confirm";
 
 const DAY_OPTIONS: { key: DayKey; label: string }[] = [
@@ -49,7 +50,7 @@ const FEATURE_OPTIONS: { key: keyof Features; title: string; copy: string }[] = 
   { key: "calendar", title: "Calendario", copy: "Qué toca cada día y qué ya hiciste." },
   { key: "history", title: "Historial", copy: "Gráficos de cómo venís." },
 ];
-const SURVEY_STEPS = 5;
+const SURVEY_STEPS = 6;
 const EMPTY_EXERCISES: Session["exercises"] = [];
 
 function dayLabel(date: string) {
@@ -61,6 +62,9 @@ function weightLabel(value: number) {
 }
 function formatTime(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+function equipmentName(value?: string) {
+  return ({ barbell: "barra", dumbbell: "mancuernas", machine: "máquina", cable: "cable", bodyweight: "peso corporal", bike: "bicicleta" } as Record<string, string>)[value ?? ""] ?? "";
 }
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : "No pudimos cargarlo. Probá de nuevo.";
@@ -93,7 +97,10 @@ export default function Home() {
   const [entryDrafts, setEntryDrafts] = useState<Record<string, { reps: string; weightKg: string }>>({});
   const [restLeft, setRestLeft] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restStarted, setRestStarted] = useState(false);
+  const [trainingCoachOpen, setTrainingCoachOpen] = useState(false);
+  const [warmupMode, setWarmupMode] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const [prefsSaving, setPrefsSaving] = useState(false);
   const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
@@ -108,7 +115,7 @@ export default function Home() {
   const [voiceEntry, setVoiceEntry] = useState<VoiceEntry | null>(null);
   const [voiceAnswer, setVoiceAnswer] = useState("");
   const [voiceError, setVoiceError] = useState("");
-  const stopListening = useRef<null | (() => void)>(null);
+  const stopListening = useRef<null | ((cancel?: boolean) => void)>(null);
   const notifiedDate = useRef("");
 
   useEffect(() => {
@@ -159,7 +166,9 @@ export default function Home() {
   }, [page, calendarMode, calendarLoading, calendarDays]);
 
   const exercises = session?.exercises ?? EMPTY_EXERCISES;
+  const sessionId = session?.id;
   const activeExercise = exercises.find((exercise) => exercise.sets.length < exercise.targetSets) ?? null;
+  const noExternalLoad = Boolean(activeExercise && (activeExercise.exercise.modality === "calisthenics" || activeExercise.exercise.modality === "cardio"));
   const completedSets = exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
   const totalSets = exercises.reduce((total, exercise) => total + exercise.targetSets, 0);
   const completedExercises = exercises.filter((exercise) => exercise.sets.length >= exercise.targetSets).length;
@@ -174,21 +183,53 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!timerRunning) return;
-    const timer = window.setInterval(() => {
-      setRestLeft((remaining) => {
-        if (remaining <= 1) { window.clearInterval(timer); setTimerRunning(false); return 0; }
-        return remaining - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [timerRunning]);
+    if (!sessionId) return;
+    const restore = window.setTimeout(() => {
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(`gym-agent-rest-${sessionId}`) ?? "null") as { endsAt: number; remaining: number; running: boolean } | null;
+        if (!saved) return;
+        const remaining = saved.running ? Math.max(0, Math.ceil((saved.endsAt - Date.now()) / 1000)) : saved.remaining;
+        setRestLeft(remaining); setRestStarted(true); setTimerRunning(saved.running && remaining > 0);
+        setRestEndsAt(saved.running && remaining > 0 ? saved.endsAt : null);
+        if (saved.running && remaining === 0) {
+          window.localStorage.removeItem(`gym-agent-rest-${sessionId}`);
+          if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
+        }
+      } catch { /* Si el dato local está dañado, el descanso empieza desde cero. */ }
+    }, 0);
+    return () => window.clearTimeout(restore);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (!timerRunning || !restEndsAt) return;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
+      setRestLeft(remaining);
+      if (remaining === 0) {
+        setTimerRunning(false); setRestEndsAt(null);
+        if (sessionId) window.localStorage.removeItem(`gym-agent-rest-${sessionId}`);
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, [timerRunning, restEndsAt, sessionId]);
+
+  function persistRest(remaining: number, running: boolean) {
+    if (!session) return;
+    const endsAt = running ? Date.now() + remaining * 1000 : 0;
+    setRestLeft(remaining); setTimerRunning(running); setRestEndsAt(running ? endsAt : null); setRestStarted(true);
+    try { window.localStorage.setItem(`gym-agent-rest-${session.id}`, JSON.stringify({ endsAt, remaining, running })); } catch { /* El reloj sigue funcionando en esta pantalla. */ }
+  }
 
   function finishLocally(finalSummary: SessionSummary) {
     setSummary(finalSummary);
     setPage("today");
     setRestLeft(0);
     setTimerRunning(false);
+    setRestEndsAt(null);
     setRestStarted(false);
   }
 
@@ -201,28 +242,31 @@ export default function Home() {
     finally { setSaving(false); }
   }
 
-  async function saveSet(feel: Feel) {
+  async function saveSet(feel?: Feel) {
     if (!session || !activeExercise) return;
     const repsValue = Number(reps);
-    const weightValue = Number(weightKg.replace(",", "."));
+    const noExternalLoad = activeExercise.exercise.modality === "calisthenics" || activeExercise.exercise.modality === "cardio";
+    const weightValue = noExternalLoad ? 0 : Number(weightKg.replace(",", "."));
     if (!repsValue || repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) {
       setError("Revisá las repeticiones y el peso."); setFeedbackOpen(false); return;
     }
     setSaving(true); setError("");
     try {
-      const result = await logSet({ sessionExerciseId: activeExercise.id, reps: repsValue, weightKg: weightValue, restSeconds: activeExercise.restSeconds, feel });
+      const isWarmup = warmupMode && activeExercise.exercise.modality !== "cardio";
+      const result = await logSet({ sessionExerciseId: activeExercise.id, reps: repsValue, weightKg: weightValue, restSeconds: isWarmup ? undefined : activeExercise.restSeconds, feel, isWarmup });
       setSession(result.session);
       const adjustedExercise = result.session.exercises.find((exercise) => exercise.id === activeExercise.id);
       if (adjustedExercise) setEntryDrafts((current) => ({ ...current, [activeExercise.id]: { reps: String(adjustedExercise.targetReps), weightKg: String(adjustedExercise.targetWeightKg).replace(".", ",") } }));
-      setCoachMessage(result.decision.message);
+      setCoachMessage(isWarmup ? "Entrada en calor anotada. No cuenta como serie de trabajo." : result.decision.message);
       setFeedbackOpen(false);
+      if (isWarmup) { setWarmupMode(false); return; }
       const allDone = result.session.exercises.every((exercise) => exercise.sets.length >= exercise.targetSets);
       if (allDone) {
         finishLocally(await finishSession(result.session.id));
       } else {
         const updated = result.session.exercises.find((exercise) => exercise.id === activeExercise.id);
         const nextRest = updated?.restSeconds ?? result.decision.next?.restSeconds ?? activeExercise.restSeconds;
-        setRestLeft(nextRest); setRestStarted(true); setTimerRunning(nextRest > 0);
+        persistRest(nextRest, nextRest > 0);
       }
     } catch (cause) { setError(errorText(cause)); }
     finally { setSaving(false); }
@@ -234,7 +278,7 @@ export default function Home() {
     try {
       const result = await swapExercise(exercise.id);
       setSession(result.session); setCoachMessage(result.message);
-      setRestLeft(0); setTimerRunning(false); setRestStarted(false);
+      setRestLeft(0); setTimerRunning(false); setRestEndsAt(null); setRestStarted(false);
     } catch (cause) { setError(errorText(cause)); }
     finally { setSwapping(false); }
   }
@@ -291,7 +335,7 @@ export default function Home() {
   function openVoice() {
     if (!session || !activeExercise) return;
     setVoiceText(""); setVoiceEntry(null); setVoiceError(""); setVoiceAnswer(""); setVoiceFlow("listening");
-    stopListening.current = listen((text) => {
+    stopListening.current = listenHold((text) => {
       setVoiceText(text);
       const intent = interpretVoice(text, session, activeExercise.id);
       if (intent.type === "log") {
@@ -347,8 +391,9 @@ export default function Home() {
     setSurveyError("");
     if (surveyStep === 0 && !survey.name.trim()) { setSurveyError("Decinos cómo te llamás."); return; }
     if (surveyStep === 1 && !survey.goal) { setSurveyError("Elegí una opción para seguir."); return; }
-    if (surveyStep === 2 && !survey.daysPerWeek) { setSurveyError("Elegí cuántos días pensás venir."); return; }
-    if (surveyStep === 3) {
+    if (surveyStep === 2 && !survey.trainingModes?.length) { setSurveyError("Elegí al menos un tipo de entrenamiento."); return; }
+    if (surveyStep === 3 && !survey.daysPerWeek) { setSurveyError("Elegí cuántos días pensás venir."); return; }
+    if (surveyStep === 4) {
       const height = Number(survey.heightCm); const weight = Number(survey.weightKg.replace(",", "."));
       if (height < 100 || height > 250 || weight < 30 || weight > 350) { setSurveyError("Revisá la altura y el peso."); return; }
     }
@@ -359,8 +404,11 @@ export default function Home() {
     const days = Math.round(Number(completed.daysPerWeek));
     setSurvey(completed); setSurveySaving(true);
     try {
-      await saveProfile({ name: completed.name, goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight });
-      await setPrefs({ visible: { ...features, history: features.history } });
+      await saveProfile({ name: completed.name, goal: completed.goal || null, daysPerWeek: days >= 1 && days <= 7 ? days : null, heightCm: height, weightKg: weight, trainingModes: completed.trainingModes ?? ["weights"] });
+      const plan = completed.trainingModes?.includes("weights") === false
+        ? Object.fromEntries(DAY_OPTIONS.map(({ key }) => [key, null])) as Partial<Record<DayKey, TemplateKey | null>>
+        : undefined;
+      await setPrefs({ visible: { ...features, history: features.history }, plan });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       console.error("No se pudo guardar la encuesta:", why);
@@ -374,16 +422,17 @@ export default function Home() {
   }
 
   function renderSurvey() {
-    const heading = ["¿Cómo te llamás?", "¿Qué querés conseguir?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?", "¿Qué querés usar?"][surveyStep];
+    const heading = ["¿Cómo te llamás?", "¿Qué querés conseguir?", "¿Qué tipo de entrenamiento hacés?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?", "¿Qué querés usar?"][surveyStep];
     const features = survey.features ?? INITIAL_SURVEY.features!;
     return <main className="phone-app survey-app">
       <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="survey-counter">{surveyStep + 1} / {SURVEY_STEPS}</span></header>
       <div className="survey-progress"><span style={{ width: `${((surveyStep + 1) / SURVEY_STEPS) * 100}%` }} /></div>
       <section className="survey-content"><p className="section-kicker">PARA ACOMPAÑARTE MEJOR</p><h1>{heading}</h1>
         {surveyStep === 0 && <input className={css.nameInput} value={survey.name} maxLength={40} autoFocus autoComplete="given-name" placeholder="Tu nombre" aria-label="Tu nombre" onChange={(event) => setSurvey((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") void submitSurvey(); }} />}
-        {surveyStep === 4 && <div className={css.features}><label className={css.feature}><input type="checkbox" checked disabled /><span><strong>Registrar entrenamientos</strong><small>Siempre incluido: tu rutina, series y pesos.</small></span></label>{FEATURE_OPTIONS.map((option) => <label className={css.feature} key={option.key}><input type="checkbox" checked={features[option.key]} onChange={(event) => setSurvey((current) => ({ ...current, features: { ...features, [option.key]: event.target.checked } }))} /><span><strong>{option.title}</strong><small>{option.copy}</small></span></label>)}</div>}
+        {surveyStep === 5 && <div className={css.features}><label className={css.feature}><input type="checkbox" checked disabled /><span><strong>Registrar entrenamientos</strong><small>Siempre incluido: tu rutina, series y pesos.</small></span></label>{FEATURE_OPTIONS.map((option) => <label className={css.feature} key={option.key}><input type="checkbox" checked={features[option.key]} onChange={(event) => setSurvey((current) => ({ ...current, features: { ...features, [option.key]: event.target.checked } }))} /><span><strong>{option.title}</strong><small>{option.copy}</small></span></label>)}</div>}
         {surveyStep === 1 && <div className="choice-list">{([{ value: "strength", title: "Fuerza", copy: "Levantar cada vez más." }, { value: "hypertrophy", title: "Ganar músculo", copy: "Construir masa muscular." }, { value: "endurance", title: "Resistencia", copy: "Aguantar más y cansarte menos." }] as const).map((option) => <button key={option.value} className={`choice-card ${survey.goal === option.value ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, goal: option.value }))}><span className="choice-radio" /><span><strong>{option.title}</strong><small>{option.copy}</small></span></button>)}</div>}
-        {surveyStep === 2 && (
+        {surveyStep === 2 && <><div className="choice-list">{([{ value: "weights", title: "Musculación", copy: "Máquinas, barras y mancuernas." }, { value: "calisthenics", title: "Calistenia", copy: "Ejercicios con tu propio cuerpo." }, { value: "cardio", title: "Cardio", copy: "Correr, bici y actividad aeróbica." }] as const).map((option) => { const selected = survey.trainingModes?.includes(option.value) ?? false; return <button key={option.value} className={`choice-card mode-choice ${selected ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, trainingModes: selected ? current.trainingModes?.filter((mode) => mode !== option.value) : [...(current.trainingModes ?? []), option.value] }))}><span className="mode-icon" aria-hidden="true">{option.value === "weights" ? <svg viewBox="0 0 24 24"><path d="M4 9v6m4-9v12m8-12v12m4-9v6M8 12h8" /></svg> : option.value === "calisthenics" ? <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="m8 12 4-3 4 3m-4-3v7m0 0-4 4m4-4 4 4" /></svg> : <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 0 1 16 0M12 4v3m-7 1 2 2m12-2-2 2M3 19h18" /></svg>}</span><span><strong>{option.title}</strong><small>{option.copy}</small></span><span className="choice-radio" /></button>; })}</div><p className="survey-footnote">Podés elegir más de una opción.</p></>}
+        {surveyStep === 3 && (
           <div className="days-grid">
             {[2, 3, 4].map((days) => (
               <button key={days} className={`day-choice ${survey.daysPerWeek === days ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, daysPerWeek: days }))}>
@@ -400,10 +449,10 @@ export default function Home() {
             )}
           </div>
         )}
-        {surveyStep === 3 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
+        {surveyStep === 4 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
         {surveyError && <p className="inline-error" role="alert">{surveyError}</p>}
         <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" disabled={surveySaving} onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" disabled={surveySaving} onClick={() => void submitSurvey()}>{surveySaving ? "Guardando…" : surveyStep === SURVEY_STEPS - 1 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
-        <p className="survey-footnote">{surveyStep === 4 ? "Podés activar o desactivar funciones cuando quieras desde tu perfil." : "Podés cambiar estas opciones cuando quieras."}</p>
+        <p className="survey-footnote">{surveyStep === 5 ? "Podés activar o desactivar funciones cuando quieras desde tu perfil." : "Podés cambiar estas opciones cuando quieras."}</p>
       </section>
     </main>;
   }
@@ -428,14 +477,14 @@ export default function Home() {
   const homeHeader = <TopBar name={userName} onProfile={openProfile} />;
   const bottomNav = <BottomNav page={page} features={features} onNavigate={navigate} />;
 
-  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>series</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>kg movidos</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.sets} series {item.improved ? "· mejoraste" : ""}</small></div><span>Próxima vez: {weightLabel(item.nextStartWeightKg)}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
+  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{summary.exercises.every((item) => item.modality === "cardio") ? `${summary.exercises.reduce((total, item) => total + item.bestReps, 0)}′` : new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividad" : "kg movidos"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? `${item.bestReps} min` : item.modality === "calisthenics" ? `${item.bestReps} repeticiones` : `${item.sets} series ${item.improved ? "· mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? `Próxima vez: ${item.nextTargetReps} min` : item.modality === "calisthenics" ? `Próxima vez: ${item.nextTargetReps} repeticiones` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
     setSession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
   }} onStartTraining={() => setPage("training")} />{bottomNav}</main>;
 
-  if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
+  if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
   if (page === "food" && features.food) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
   if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><AccountAccess /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>Te avisamos cuando toque entrenar.</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void savePreferences({ notificationsEnabled: event.target.checked })} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
@@ -447,16 +496,19 @@ export default function Home() {
   if (page === "training" && session && activeExercise) return <main className="phone-app training-screen">
     <header className="app-header"><button className="header-back" onClick={() => navigate("today")} aria-label="Volver a hoy">‹</button><div className="header-title"><span className="wordmark">GYM<span>AGENT</span></span><small>{session.title}</small></div><span className="session-progress-count">{completedSets}/{totalSets}</span></header>
     <div className="session-progress-line"><span style={{ width: `${totalSets ? (completedSets / totalSets) * 100 : 0}%` }} /></div>
-    <section className="exercise-screen"><div className="current-step"><p className="section-kicker">EJERCICIO {String(completedExercises + 1).padStart(2, "0")} DE {String(exercises.length).padStart(2, "0")}</p><button className="machine-button" onClick={() => void handleSwap()} disabled={swapping || saving}>{swapping ? "Buscando…" : "Máquina ocupada"}</button></div><p className="muscle-label">{activeExercise.exercise.muscleGroup}</p><h1 className="current-exercise-name">{activeExercise.exercise.name}</h1><p className="previous-record">{activeExercise.previous ? `La última: ${weightLabel(activeExercise.previous.weightKg)} × ${activeExercise.previous.reps}` : "Primera vez con este ejercicio"}</p>
-      <div className="set-progress-row"><span>Serie <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
-      <div className="entry-card"><label className="entry-field"><span>PESO <small>kg</small></span><div className="number-control"><button aria-label="Bajar peso" onClick={() => updateEntryDraft("weightKg", String(Math.max(0, Number(weightKg.replace(",", ".")) - 2.5)).replace(".", ","))}>−</button><input inputMode="decimal" aria-label="Peso en kilogramos" value={weightKg} onChange={(event) => updateEntryDraft("weightKg", event.target.value)} /><button aria-label="Subir peso" onClick={() => updateEntryDraft("weightKg", String(Number(weightKg.replace(",", ".")) + 2.5).replace(".", ","))}>+</button></div></label><span className="entry-divider" /><label className="entry-field reps-field"><span>REPETICIONES</span><div className="number-control"><button aria-label="Bajar repeticiones" onClick={() => updateEntryDraft("reps", String(Math.max(1, Number(reps) - 1)))}>−</button><input inputMode="numeric" aria-label="Repeticiones" value={reps} onChange={(event) => updateEntryDraft("reps", event.target.value)} /><button aria-label="Subir repeticiones" onClick={() => updateEntryDraft("reps", String(Number(reps) + 1))}>+</button></div></label></div>
+      <section className="exercise-screen"><div className="current-step"><p className="section-kicker">EJERCICIO {String(completedExercises + 1).padStart(2, "0")} DE {String(exercises.length).padStart(2, "0")}</p><button className="machine-button" onClick={() => void handleSwap()} disabled={swapping || saving}>{swapping ? "Buscando…" : "Máquina ocupada"}</button></div><p className="muscle-label">{activeExercise.exercise.muscleGroup}{equipmentName(activeExercise.exercise.equipment) ? ` · ${equipmentName(activeExercise.exercise.equipment)}` : ""}</p><h1 className="current-exercise-name">{activeExercise.exercise.name}</h1><p className="previous-record">{activeExercise.previous ? activeExercise.exercise.modality === "cardio" ? `La última vez: ${activeExercise.previous.reps} min` : noExternalLoad ? `La última vez: ${activeExercise.previous.reps} repeticiones` : `La última: ${weightLabel(activeExercise.previous.weightKg)} × ${activeExercise.previous.reps}` : "Primera vez con este ejercicio"}</p>
+      <div className="set-progress-row"><span>{activeExercise.exercise.modality === "cardio" ? "Actividad" : "Serie"} <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
+      <div className={`entry-card ${noExternalLoad ? "bodyweight-entry" : ""}`}>{!noExternalLoad && <><label className="entry-field"><span>PESO <small>kg</small></span><div className="number-control"><button aria-label="Bajar peso" onClick={() => updateEntryDraft("weightKg", String(Math.max(0, Number(weightKg.replace(",", ".")) - 2.5)).replace(".", ","))}>−</button><input inputMode="decimal" aria-label="Peso en kilogramos" value={weightKg} onChange={(event) => updateEntryDraft("weightKg", event.target.value)} /><button aria-label="Subir peso" onClick={() => updateEntryDraft("weightKg", String(Number(weightKg.replace(",", ".")) + 2.5).replace(".", ","))}>+</button></div></label><span className="entry-divider" /></>}<label className="entry-field reps-field"><span>{activeExercise.exercise.modality === "cardio" ? "DURACIÓN (MIN)" : "REPETICIONES"}</span><div className="number-control"><button aria-label={activeExercise.exercise.modality === "cardio" ? "Restar un minuto" : "Bajar repeticiones"} onClick={() => updateEntryDraft("reps", String(Math.max(1, Number(reps) - 1)))}>−</button><input inputMode="numeric" aria-label={activeExercise.exercise.modality === "cardio" ? "Duración en minutos" : "Repeticiones"} value={reps} onChange={(event) => updateEntryDraft("reps", event.target.value)} /><button aria-label={activeExercise.exercise.modality === "cardio" ? "Sumar un minuto" : "Subir repeticiones"} onClick={() => updateEntryDraft("reps", String(Number(reps) + 1))}>+</button></div></label></div>
       {visible?.coachTips && coachMessage && <div className="coach-line" role="status"><span>↗</span><p>{coachMessage}</p></div>}{error && <p className="inline-error" role="alert">{error}</p>}
-      {!feedbackOpen ? <button className="button button-primary full-button log-button" onClick={() => setFeedbackOpen(true)} disabled={saving || timerRunning}>{saving ? "Guardando…" : "Serie lista"}</button> : <div className="feedback-panel"><p>¿Cómo se sintió?</p><div className="feel-buttons"><button onClick={() => void saveSet("easy")} disabled={saving}>Fácil</button><button onClick={() => void saveSet("ok")} disabled={saving}>Justo</button><button onClick={() => void saveSet("hard")} disabled={saving}>Duro</button></div>{saving && <small>Guardando…</small>}</div>}
-      {canShowVoice && <button className="voice-button" onClick={openVoice} disabled={saving}><span className="mic-icon">●</span>Registrar por voz</button>}
+      <button className={`warmup-toggle ${warmupMode ? "active" : ""}`} onClick={() => setWarmupMode((warmup) => !warmup)} disabled={saving}>{warmupMode ? "Entrada en calor activada" : "Esto es una entrada en calor"}</button>
+      {activeExercise.exercise.modality !== "cardio" && <button className={`warmup-toggle ${warmupMode ? "active" : ""}`} onClick={() => setWarmupMode((warmup) => !warmup)} disabled={saving}>{warmupMode ? "Entrada en calor activada" : "Esto es una entrada en calor"}</button>}
+      {!feedbackOpen ? <><button className="button button-primary full-button log-button" onClick={() => void saveSet()} disabled={saving || timerRunning}>{saving ? "Guardando…" : warmupMode ? "Registrar entrada en calor" : activeExercise.exercise.modality === "cardio" ? "Registrar actividad" : "Registrar serie"}</button>{!warmupMode && activeExercise.exercise.modality !== "cardio" && <button className="effort-link" onClick={() => setFeedbackOpen(true)} disabled={saving}>Decir cómo me fue (opcional)</button>}</> : <div className="feedback-panel"><p>¿Cómo se sintió? (opcional)</p><div className="feel-buttons"><button onClick={() => void saveSet("easy")} disabled={saving}>Fácil</button><button onClick={() => void saveSet("ok")} disabled={saving}>Justo</button><button onClick={() => void saveSet("hard")} disabled={saving}>Duro</button></div><button className="effort-skip" onClick={() => { setFeedbackOpen(false); void saveSet(); }} disabled={saving}>Registrar sin responder</button>{saving && <small>Guardando…</small>}</div>}
+      {canShowVoice && <button className="voice-button" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); openVoice(); }} onPointerUp={() => { stopListening.current?.(); stopListening.current = null; }} onPointerCancel={() => { stopListening.current?.(true); stopListening.current = null; setVoiceFlow("closed"); }} disabled={saving}><span className="mic-icon">●</span>Mantené apretado para hablar</button>}
     </section>
-    {visible?.timer && <section className={`rest-card ${timerRunning ? "resting" : ""}`} aria-label="Descanso"><div className="rest-card-heading"><span>DESCANSO</span><span>{timerRunning ? "RECUPERÁ" : restStarted ? restLeft > 0 ? "EN PAUSA" : "TERMINADO" : "ENTRE SERIES"}</span></div><div className="rest-time">{formatTime(restStarted ? restLeft : activeExercise.restSeconds)}</div><div className="rest-actions">{restStarted ? restLeft > 0 ? <><button onClick={() => setTimerRunning((running) => !running)}>{timerRunning ? "Pausar" : "Reanudar"}</button><button onClick={() => { setRestLeft(0); setRestStarted(false); setTimerRunning(false); }}>Saltear</button></> : <span>Cuando estés, seguí con la próxima serie.</span> : <span>Se ajusta según cómo salió la serie.</span>}</div></section>}
+    {visible?.timer && <section className={`rest-card ${timerRunning ? "resting" : ""}`} aria-label="Descanso"><div className="rest-card-heading"><span>DESCANSO</span><span>{timerRunning ? "RECUPERÁ" : restStarted ? restLeft > 0 ? "EN PAUSA" : "TERMINADO" : "ENTRE SERIES"}</span></div><div className="rest-time">{formatTime(restStarted ? restLeft : activeExercise.restSeconds)}</div><div className="rest-actions">{restStarted ? restLeft > 0 ? <><button onClick={() => persistRest(restLeft, !timerRunning)}>{timerRunning ? "Pausar" : "Reanudar"}</button><button onClick={() => { setRestLeft(0); setRestStarted(false); setTimerRunning(false); setRestEndsAt(null); if (session) window.localStorage.removeItem(`gym-agent-rest-${session.id}`); }}>Saltear</button></> : <span>Cuando estés, seguí con la próxima serie.</span> : <button onClick={() => persistRest(activeExercise.restSeconds, true)}>Empezar descanso</button>}</div><button className="rest-notification" onClick={() => { if (typeof Notification === "undefined") { setError("Este navegador no permite avisos de descanso."); return; } void Notification.requestPermission().then((permission) => { if (permission === "denied") setError("Los avisos están bloqueados en la configuración del navegador."); }); }}>Activar aviso al terminar</button></section>}
     <details className="remaining-exercises"><summary>Ver rutina completa <span>{completedSets}/{totalSets}</span></summary><div>{exercises.map((exercise, index) => <div className={`compact-exercise ${exercise.id === activeExercise.id ? "current" : ""}`} key={exercise.id}><span>{exercise.sets.length >= exercise.targetSets ? "✓" : String(index + 1).padStart(2, "0")}</span><strong>{exercise.exercise.name}</strong><small>{exercise.sets.length}/{exercise.targetSets}</small></div>)}</div></details>
     {voiceFlow !== "closed" && <VoiceDialog flow={voiceFlow} text={voiceText} entry={voiceEntry} answer={voiceAnswer} error={voiceError} saving={saving} setAnswer={setVoiceAnswer} onAnswer={answerVoiceDetail} onFeel={confirmVoiceEntry} onClose={() => { stopListening.current?.(); setVoiceFlow("closed"); setVoiceError(""); }} />}
+    {boot?.prefs.visible.coach !== false && <><button className="training-coach-launcher" onClick={() => setTrainingCoachOpen((open) => !open)} aria-expanded={trainingCoachOpen} aria-label={trainingCoachOpen ? "Cerrar coach" : "Hablar con el coach"}>{trainingCoachOpen ? "×" : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 10h8M8 13h5"/></svg>}</button>{trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach de esta sesión"><header><strong>Coach de esta sesión</strong><button onClick={() => setTrainingCoachOpen(false)} aria-label="Cerrar coach">×</button></header><CoachChat boot={boot} session={session} onSession={(next) => { setSession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onStartTraining={() => setTrainingCoachOpen(false)} onRestTimer={(seconds) => persistRest(seconds, true)} conversationScope={session.id} /></section>}</>}
   </main>;
 
   return <main className="phone-app today-screen">

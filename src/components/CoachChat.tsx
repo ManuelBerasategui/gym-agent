@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { sendToCoach } from "@/lib/chat";
 import { ensureAuth } from "@/lib/gym";
-import { listen, listenHold, speechSupported } from "@/lib/voice";
+import { listen, listenHold, speechSupported, wordsToDigits } from "@/lib/voice";
 import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
@@ -15,10 +15,12 @@ type Props = {
   onSession: (session: Session | null) => void; // refrescar la app cuando el coach cambia algo
   onStartTraining?: () => void;
   onFinished?: () => void;
+  onRestTimer?: (seconds: number) => void;
+  conversationScope?: string;
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onStartTraining, onFinished }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onFinished, onRestTimer, conversationScope }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
@@ -36,7 +38,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   useEffect(() => {
     let cancelled = false;
     void ensureAuth().then((userId) => {
-      const key = `gym-agent-coach-v1:${userId}`;
+      const key = `gym-agent-coach-v1:${userId}${conversationScope ? `:session:${conversationScope}` : ""}`;
       try {
         const raw = window.localStorage.getItem(key);
         if (raw) {
@@ -77,6 +79,19 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   async function send(raw: string) {
     const value = raw.trim();
     if (!value || busy || !chatReady) return;
+    const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (onRestTimer && /(descanso|timer|temporizador|reloj)/.test(normalized)) {
+      const timed = wordsToDigits(normalized.replace(/(\d+|[a-z]+)\s+minutos?\s+y\s+medio\b/, "$1 y medio minutos"));
+      const clock = timed.match(/\b(\d{1,2}):(\d{2})\b/);
+      const minutes = timed.match(/(\d+(?:[.,]\d+)?)\s*(?:minutos?|mins?|m)\b/);
+      const seconds = timed.match(/(\d+)\s*(?:segundos?|segs?|s)\b/);
+      const duration = clock ? Number(clock[1]) * 60 + Number(clock[2]) : minutes ? Math.round(Number(minutes[1].replace(",", ".")) * 60) : seconds ? Number(seconds[1]) : 0;
+      if (duration >= 10 && duration <= 3600) {
+        onRestTimer(duration);
+        const next = [...messages, { role: "user" as const, text: value }, { role: "agent" as const, text: `Dale, puse ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")} de descanso.` }];
+        setMessages(next); setText(""); persistConversation(next, state, session?.id ?? null); return;
+      }
+    }
     const next: ChatMessage[] = [...messages, { role: "user", text: value }];
     setMessages(next); setText(""); setBusy(true);
     persistConversation(next, state, session?.id ?? null);

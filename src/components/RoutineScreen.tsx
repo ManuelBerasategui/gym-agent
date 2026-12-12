@@ -3,14 +3,14 @@
 import { useEffect, useState } from "react";
 import { setPrefs } from "@/lib/plan";
 import { getRoutines, parseRoutine, routineLine, saveRoutine } from "@/lib/routines";
-import type { DayKey, Routine, TemplateKey } from "@/types/gym";
+import type { DayKey, Routine, TemplateKey, TrainingMode } from "@/types/gym";
 import css from "./Structure.module.css";
 
 const WEEK: [DayKey, string][] = [["mon", "L"], ["tue", "M"], ["wed", "M"], ["thu", "J"], ["fri", "V"], ["sat", "S"], ["sun", "D"]];
-const toText = (r: Routine) => r.items.map((i) => `${i.name} ${i.sets}x${i.reps}${i.weightKg ? ` ${String(i.weightKg).replace(".", ",")} kg` : ""}`).join("\n");
+const toText = (r: Routine) => r.items.map((i) => i.modality === "cardio" ? `${i.name} ${i.reps} min` : `${i.name} ${i.sets}x${i.reps}${i.modality === "weights" && i.weightKg ? ` ${String(i.weightKg).replace(".", ",")} kg` : ""}`).join("\n");
 
 /** Mi rutina: lo que hacés cada día, por escrito, como en el papel del gimnasio. Se edita escribiendo. */
-export default function RoutineScreen({ onCoach }: { onCoach?: () => void }) {
+export default function RoutineScreen({ onCoach, allowedModes = ["weights"] }: { onCoach?: () => void; allowedModes?: TrainingMode[] }) {
   const [routines, setRoutines] = useState<Routine[] | null>(null);
   const [editing, setEditing] = useState<TemplateKey | null>(null);
   const [draft, setDraft] = useState("");
@@ -36,8 +36,9 @@ export default function RoutineScreen({ onCoach }: { onCoach?: () => void }) {
   }
 
   if (!routines) return <section className={css.routineList}><p className={css.routineHint}>{error || "Cargando tu rutina…"}</p></section>;
-  const mine = routines.filter((r) => r.custom || r.days.length).sort((a, b) => Number(b.custom) - Number(a.custom));
-  const others = routines.filter((r) => !mine.includes(r));
+  const filtered = routines.map((routine) => ({ ...routine, items: routine.items.filter((item) => allowedModes.includes(item.modality ?? "weights")) })).filter((routine) => routine.items.length);
+  const mine = filtered.filter((r) => r.custom || r.days.length).sort((a, b) => Number(b.custom) - Number(a.custom));
+  const others = filtered.filter((r) => !mine.includes(r));
 
   const card = (r: Routine) => <article key={r.key} className={`${css.block} ${css.routineCard}`}>
     <div className={css.blockHead}><h3>{r.title}</h3>{editing !== r.key && <button onClick={() => { setEditing(r.key); setDraft(toText(r)); setError(""); }}>Editar</button>}</div>
@@ -57,8 +58,9 @@ export default function RoutineScreen({ onCoach }: { onCoach?: () => void }) {
   return <section className={css.routineList}>
     <button className={`${css.block} ${css.routineCoach}`} onClick={onCoach}>
       <strong>¿Ya tenés tu rutina?</strong>
-      <span>Contásela al coach por voz: “Mañana piernas: sentadilla 4x8 con 80, prensa 4x12…”. Él la guarda acá.</span>
+      <span>{allowedModes.includes("weights") ? "Contásela al coach por voz: “Mañana piernas: sentadilla 4x8 con 80, prensa 4x12…”. Él la guarda acá." : "Contale al coach si querés una actividad de cardio o calistenia. La deja lista para hoy."}</span>
     </button>
+    {!allowedModes.includes("weights") && filtered.length === 0 && <p className={css.routineHint}>Todavía no hay rutinas de esas modalidades guardadas.</p>}
     {mine.map(card)}
     {others.length > 0 && <h3 className={css.routineSub}>Otras rutinas</h3>}
     {others.map(card)}

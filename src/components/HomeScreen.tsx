@@ -52,6 +52,12 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
     : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: null }
     : session ? { kicker: "HOY TOCA", title: session.title, copy: done ? `Llevás ${done} de ${total} series.` : boot.brief.headline, action: { label: done ? "Seguir entrenando" : "Empezar entrenamiento", run: onTrain } }
     : { kicker: "HOY TOCA", title: boot.brief.title, copy: boot.brief.headline, action: { label: busy ? "Cargando…" : "Cargar la rutina", run: onLoadRoutine } };
+  if (!boot.doneToday && !session && !boot.prefs.profile.trainingModes?.includes("weights")) {
+    today.kicker = "TU ENTRENAMIENTO";
+    today.title = "Elegí cómo querés moverte.";
+    today.copy = "Calistenia o cardio, según lo que elegiste.";
+    today.action = { label: "Armar una actividad", run: () => onNavigate("coach") };
+  }
 
   return <section className={css.home}>
     <div className={css.greeting} data-tour="home">
@@ -87,6 +93,11 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
     <button className={`${css.block} ${css.routineLink}`} onClick={() => onNavigate("routine")}>
       <div><h3>Mi rutina</h3><p>Qué hacés cada día, series y repeticiones.</p></div><span aria-hidden="true">›</span>
     </button>
+
+    <section className={`${css.block} ${css.reservation}`} aria-label="Vista previa para reservar un lugar">
+      <div className={css.reservationTop}><span className={css.reservationIcon} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/><path d="m9 14 2 2 4-4"/></svg></span><div><small>TRAINING CENTER</small><h3>Entrená en el horario que te sirve</h3><p>Reservá tu lugar en una sede.</p></div></div>
+      <button className="button button-primary full-button" type="button" disabled aria-label="Vista previa: reservar turno, todavía no disponible">Reservar turno <span aria-hidden="true">→</span></button>
+    </section>
 
     {boot.recent.length > 0 && <section className={css.block}>
       <div className={css.blockHead}><h3>Últimos entrenamientos</h3>{features.history && <button onClick={() => onNavigate("history")}>Ver todo</button>}</div>
