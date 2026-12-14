@@ -183,10 +183,10 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   }
   if (state.asking === "routine_limitations" && state.routineDraft?.key) {
     if (/\b(no|ninguna|ninguno|nada|no tengo|sin lesiones|sin limitaciones)\b/.test(t)) return buildSuggestedRoutine(state.routineDraft.key, state.routineDraft.days, state.routineDraft.today, session);
-    return { reply: "¿Qué lesión o limitación tenés y qué movimientos te indicaron evitar? Si hay dolor activo, consultá con un profesional antes de entrenar.", state: { ...state, asking: "routine_limitation_details" }, session };
+    return { reply: "¿Qué lesión o limitación tenés, y qué movimientos te indicaron evitar? Si hay dolor activo, seguí la indicación de un profesional antes de entrenar.", state: { ...state, asking: "routine_limitation_details" }, session };
   }
   if (state.asking === "routine_limitation_details" && state.routineDraft?.key) {
-    return { reply: "Gracias, lo tengo en cuenta. Para adaptar la rutina con seguridad, seguí las indicaciones del profesional que te atiende. ¿Te dio el visto bueno para entrenar y una lista clara de movimientos permitidos?", state: { ...state, asking: "routine_limitations" }, session };
+    return { reply: "Gracias, lo tengo en cuenta. No voy a adivinar qué movimientos son seguros: si tenés una lista de ejercicios permitidos, pasámela y la organizo; si no, consultalo con un profesional antes de armar la rutina.", state: EMPTY_CHAT, session };
   }
   // "agregame para los martes pecho, hombro y tríceps" / "sacame los jueves" / "los viernes piernas"
   {
