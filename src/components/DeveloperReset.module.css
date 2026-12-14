@@ -1,0 +1,32 @@
+.card {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid #f0c7c7;
+  border-radius: 18px;
+  background: #fffafa;
+}
+
+.card h2 { margin: 0; color: #202d38; font-size: 18px; }
+.card p:not(.success):not(.error) { margin: 0; color: #687885; font-size: 14px; line-height: 1.45; }
+.open, .cancel, .danger {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #e5b5b5;
+  border-radius: 12px;
+  background: #fff;
+  color: #8d2929;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.confirm { display: grid; gap: 8px; color: #394955; font-size: 14px; }
+.confirm input { min-height: 44px; padding: 0 12px; border: 1px solid #cad4dc; border-radius: 10px; font: inherit; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.cancel { border-color: #d8e0e6; color: #40515d; }
+.danger { background: #a52f2f; color: white; }
+.danger:disabled, .cancel:disabled { cursor: not-allowed; opacity: .55; }
+.success, .error { margin: 0; font-size: 14px; line-height: 1.4; }
+.success { color: #157548; }
+.error { color: #a52f2f; }

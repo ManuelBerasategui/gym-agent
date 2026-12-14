@@ -3,7 +3,8 @@
 import { supabase } from "@/lib/supabase";
 import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
-import AccountAccess from "@/components/AccountAccess";
+import AccountAccess, { PENDING_LINK_KEY } from "@/components/AccountAccess";
+import DeveloperReset from "@/components/DeveloperReset";
 import FoodScreen from "@/components/FoodScreen";
 import Landing from "@/components/Landing";
 import { BottomNav, featuresOf, TopBar, type AppPage, type Features } from "@/components/AppShell";
@@ -51,7 +52,7 @@ const FEATURE_OPTIONS: { key: keyof Features; title: string; copy: string }[] = 
   { key: "calendar", title: "Calendario", copy: "Qué toca cada día y qué ya hiciste." },
   { key: "history", title: "Historial", copy: "Gráficos de cómo venís." },
 ];
-const SURVEY_STEPS = 6;
+const SURVEY_STEPS = 7;
 const EMPTY_EXERCISES: Session["exercises"] = [];
 
 function weightLabel(value: number) {
@@ -80,6 +81,10 @@ export default function Home() {
   const [survey, setSurvey] = useState<Survey>(INITIAL_SURVEY);
   const [surveyError, setSurveyError] = useState("");
   const [surveySaving, setSurveySaving] = useState(false);
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountSubmitted, setAccountSubmitted] = useState(false);
+  const [accountNotice, setAccountNotice] = useState("");
   const [boot, setBoot] = useState<AgentBoot | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
@@ -137,6 +142,15 @@ export default function Home() {
       setVoiceSupported(speechSupported());
     }, 0);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    void supabase.auth.getUser().then(({ data }) => {
+      if (data.user && !data.user.is_anonymous) {
+        setAccountSubmitted(true);
+        setAccountNotice("Tu cuenta ya está asociada; el progreso nuevo quedará guardado ahí.");
+      }
+    }).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -411,6 +425,39 @@ export default function Home() {
       const height = Number(survey.heightCm); const weight = Number(survey.weightKg.replace(",", "."));
       if (height < 100 || height > 250 || weight < 30 || weight > 350) { setSurveyError("Revisá la altura y el peso."); return; }
     }
+    if (surveyStep === 5) {
+      if (accountSubmitted) { setSurveyStep(6); return; }
+      if (!accountEmail.trim() && !accountPassword) { setSurveyStep(6); return; }
+      if (!accountEmail.trim() || !accountPassword) { setSurveyError("Completá email y contraseña, o elegí seguir sin cuenta."); return; }
+      if (accountPassword.length < 6) { setSurveyError("La contraseña tiene que tener al menos 6 caracteres."); return; }
+      setSurveySaving(true);
+      try {
+        const { data: current } = await supabase.auth.getUser();
+        if (current.user && !current.user.is_anonymous) {
+          setAccountNotice("Ya tenés una cuenta asociada. Seguimos con tus datos.");
+          setAccountSubmitted(true); setAccountPassword(""); setSurveyStep(6); return;
+        }
+        const { data, error: createError } = await supabase.auth.updateUser(
+          { email: accountEmail.trim(), password: accountPassword },
+          { emailRedirectTo: window.location.origin },
+        );
+        if (createError) throw createError;
+        setAccountPassword(""); setAccountSubmitted(true);
+        if (data.user?.email?.toLowerCase() === accountEmail.trim().toLowerCase()) {
+          setAccountNotice("Listo, tu cuenta quedó creada y tu progreso va a quedar asociado a ese email.");
+        } else {
+          window.localStorage.setItem(PENDING_LINK_KEY, "1");
+          setAccountNotice("Te mandamos un enlace para confirmar el email. Podés seguir; confirmalo desde este dispositivo para proteger tu progreso.");
+        }
+        setSurveyStep(6); return;
+      } catch (cause) {
+        const why = cause instanceof Error ? cause.message : "No pudimos crear tu cuenta.";
+        setSurveyError(why.toLowerCase().includes("identity") || why.toLowerCase().includes("manual")
+          ? "Supabase todavía no permite vincular esta cuenta. Podés seguir sin cuenta y guardar tu progreso desde Perfil más tarde."
+          : why);
+        return;
+      } finally { setSurveySaving(false); }
+    }
     if (surveyStep < SURVEY_STEPS - 1) { setSurveyStep((step) => step + 1); return; }
     const height = Number(survey.heightCm); const weight = Number(survey.weightKg.replace(",", "."));
     const completed = { ...survey, name: survey.name.trim(), heightCm: String(height), weightKg: String(weight) };
@@ -436,14 +483,22 @@ export default function Home() {
   }
 
   function renderSurvey() {
-    const heading = ["¿Cómo te llamás?", "¿Qué querés conseguir?", "¿Qué tipo de entrenamiento hacés?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?", "¿Qué querés usar?"][surveyStep];
+    const heading = ["¿Cómo te llamás?", "¿Qué querés conseguir?", "¿Qué tipo de entrenamiento hacés?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?", "Guardá tu progreso", "¿Qué querés usar?"][surveyStep];
     const features = survey.features ?? INITIAL_SURVEY.features!;
     return <main className="phone-app survey-app">
       <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="survey-counter">{surveyStep + 1} / {SURVEY_STEPS}</span></header>
       <div className="survey-progress"><span style={{ width: `${((surveyStep + 1) / SURVEY_STEPS) * 100}%` }} /></div>
       <section className="survey-content"><p className="section-kicker">PARA ACOMPAÑARTE MEJOR</p><h1>{heading}</h1>
         {surveyStep === 0 && <input className={css.nameInput} value={survey.name} maxLength={40} autoFocus autoComplete="given-name" placeholder="Tu nombre" aria-label="Tu nombre" onChange={(event) => setSurvey((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") void submitSurvey(); }} />}
-        {surveyStep === 5 && <div className={css.features}><label className={css.feature}><input type="checkbox" checked disabled /><span><strong>Registrar entrenamientos</strong><small>Siempre incluido: tu rutina, series y pesos.</small></span></label>{FEATURE_OPTIONS.map((option) => <label className={css.feature} key={option.key}><input type="checkbox" checked={features[option.key]} onChange={(event) => setSurvey((current) => ({ ...current, features: { ...features, [option.key]: event.target.checked } }))} /><span><strong>{option.title}</strong><small>{option.copy}</small></span></label>)}</div>}
+        {surveyStep === 5 && <div className={css.accountSetup}>
+          <p className="preferences-intro">Creá una cuenta para conservar tus rutinas y entrenamientos si cambiás de dispositivo. La contraseña la gestiona Supabase; la app no la guarda.</p>
+          {accountSubmitted ? <p className="survey-footnote" role="status">{accountNotice}</p> : <>
+            <label className={css.accountField}>Email<input type="email" autoComplete="email" inputMode="email" value={accountEmail} onChange={(event) => setAccountEmail(event.target.value)} placeholder="vos@correo.com" /></label>
+            <label className={css.accountField}>Contraseña<input type="password" autoComplete="new-password" minLength={6} value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} placeholder="Al menos 6 caracteres" /></label>
+            <button type="button" className="button button-secondary full-button" disabled={surveySaving} onClick={() => { setSurveyError(""); setAccountEmail(""); setAccountPassword(""); setSurveyStep(6); }}>Ahora no, seguir sin cuenta</button>
+          </>}
+        </div>}
+        {surveyStep === 6 && <div className={css.features}><label className={css.feature}><input type="checkbox" checked disabled /><span><strong>Registrar entrenamientos</strong><small>Siempre incluido: tu rutina, series y pesos.</small></span></label>{FEATURE_OPTIONS.map((option) => <label className={css.feature} key={option.key}><input type="checkbox" checked={features[option.key]} onChange={(event) => setSurvey((current) => ({ ...current, features: { ...features, [option.key]: event.target.checked } }))} /><span><strong>{option.title}</strong><small>{option.copy}</small></span></label>)}</div>}
         {surveyStep === 1 && <div className="choice-list">{([{ value: "strength", title: "Fuerza", copy: "Levantar cada vez más." }, { value: "hypertrophy", title: "Ganar músculo", copy: "Construir masa muscular." }, { value: "endurance", title: "Resistencia", copy: "Aguantar más y cansarte menos." }] as const).map((option) => <button key={option.value} className={`choice-card ${survey.goal === option.value ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, goal: option.value }))}><span className="choice-radio" /><span><strong>{option.title}</strong><small>{option.copy}</small></span></button>)}</div>}
         {surveyStep === 2 && <><div className="choice-list">{([{ value: "weights", title: "Musculación", copy: "Máquinas, barras y mancuernas." }, { value: "calisthenics", title: "Calistenia", copy: "Ejercicios con tu propio cuerpo." }, { value: "cardio", title: "Cardio", copy: "Correr, bici y actividad aeróbica." }] as const).map((option) => { const selected = survey.trainingModes?.includes(option.value) ?? false; return <button key={option.value} className={`choice-card mode-choice ${selected ? "selected" : ""}`} onClick={() => setSurvey((current) => ({ ...current, trainingModes: selected ? current.trainingModes?.filter((mode) => mode !== option.value) : [...(current.trainingModes ?? []), option.value] }))}><span className="mode-icon" aria-hidden="true">{option.value === "weights" ? <svg viewBox="0 0 24 24"><path d="M4 9v6m4-9v12m8-12v12m4-9v6M8 12h8" /></svg> : option.value === "calisthenics" ? <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="m8 12 4-3 4 3m-4-3v7m0 0-4 4m4-4 4 4" /></svg> : <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 0 1 16 0M12 4v3m-7 1 2 2m12-2-2 2M3 19h18" /></svg>}</span><span><strong>{option.title}</strong><small>{option.copy}</small></span><span className="choice-radio" /></button>; })}</div><p className="survey-footnote">Podés elegir más de una opción.</p></>}
         {surveyStep === 3 && (
@@ -465,8 +520,8 @@ export default function Home() {
         )}
         {surveyStep === 4 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
         {surveyError && <p className="inline-error" role="alert">{surveyError}</p>}
-        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" disabled={surveySaving} onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" disabled={surveySaving} onClick={() => void submitSurvey()}>{surveySaving ? "Guardando…" : surveyStep === SURVEY_STEPS - 1 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
-        <p className="survey-footnote">{surveyStep === 5 ? "Podés activar o desactivar funciones cuando quieras desde tu perfil." : "Podés cambiar estas opciones cuando quieras."}</p>
+        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" disabled={surveySaving} onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" disabled={surveySaving} onClick={() => void submitSurvey()}>{surveySaving ? "Guardando…" : surveyStep === SURVEY_STEPS - 1 ? "Empezar" : surveyStep === 5 && accountEmail && accountPassword ? "Crear cuenta y seguir" : "Seguir"} <span aria-hidden="true">→</span></button></div>
+        <p className="survey-footnote">{surveyStep === 6 ? "Podés activar o desactivar funciones cuando quieras desde tu perfil." : surveyStep === 5 ? "Podés crear tu cuenta ahora o seguir sin cuenta y hacerlo más tarde." : "Podés cambiar estas opciones cuando quieras."}</p>
       </section>
     </main>;
   }
@@ -500,7 +555,7 @@ export default function Home() {
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen todaySession={session} allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
   if (page === "food" && features.food) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
-  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><AccountAccess /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>{process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ? "Te avisamos a la hora elegida, incluso con la app cerrada." : "Aviso cuando abras la app. Falta activar Push en segundo plano."}</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void toggleWorkoutNotifications(event.target.checked)} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><AccountAccess /><DeveloperReset /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>{process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ? "Te avisamos a la hora elegida, incluso con la app cerrada." : "Aviso cuando abras la app. Falta activar Push en segundo plano."}</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void toggleWorkoutNotifications(event.target.checked)} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
   if (page === "calendar" && features.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setCalendarMode("list")} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 

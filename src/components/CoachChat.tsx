@@ -26,6 +26,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
   const [text, setText] = useState("");
+  const [manualEntry, setManualEntry] = useState<"weight" | "reps" | null>(null);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const stop = useRef<(() => void) | null>(null);
@@ -67,6 +68,8 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
 
   const current = session?.exercises.find((e) => e.sets.length < e.targetSets) ?? null;
   const { brief } = boot;
+  const lastCoachText = messages.at(-1)?.role === "agent" ? messages.at(-1)?.text ?? "" : "";
+  const manualEntryKind = /peso|kilos?|kg/i.test(lastCoachText) ? "weight" : /repeticiones|reps|repes/i.test(lastCoachText) ? "reps" : null;
   const profile = boot.prefs.profile;
   const goalLabel = profile.goal === "strength" ? "ganar fuerza" : profile.goal === "hypertrophy" ? "ganar músculo" : profile.goal === "endurance" ? "mejorar mi resistencia" : null;
   const profileDetails = [
@@ -78,8 +81,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const buildRoutineText = `Quiero que me armes una rutina de ${brief.isRestDay ? "cuerpo completo" : brief.title.toLowerCase()} teniendo en cuenta mi perfil${profileDetails ? `: ${profileDetails}` : ""}. Guardala para poder empezar ahora y verla en Hoy.`;
 
   async function send(raw: string) {
-    const value = raw.trim();
+    const typed = raw.trim();
+    const value = typed && manualEntry ? `${typed} ${manualEntry === "weight" ? "kg" : "repeticiones"}` : typed;
     if (!value || busy || !chatReady) return;
+    setManualEntry(null);
     const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if (onRestTimer && /(descanso|timer|temporizador|reloj)/.test(normalized)) {
       const timed = wordsToDigits(normalized.replace(/(\d+|[a-z]+)\s+minutos?\s+y\s+medio\b/, "$1 y medio minutos"));
@@ -184,6 +189,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           {ideas.map((q) => <button key={q} className={css.ask} onClick={() => send(q)}>{q}<span aria-hidden>→</span></button>)}
         </>}
         {messages.map((m, i) => <div key={i} className={`${css.msg} ${m.role === "user" ? css.user : css.agent}`}>{m.text}</div>)}
+        {manualEntryKind && !busy && <button className={css.ask} type="button" onClick={() => { setManualEntry(manualEntryKind); setText(""); requestAnimationFrame(() => input.current?.focus()); }}>
+          <span><strong>Ingresar {manualEntryKind === "weight" ? "el peso" : "las repeticiones"} manualmente</strong><small>Te abro el campo para escribir solo ese dato</small></span><b aria-hidden="true">→</b>
+        </button>}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
         {session && (onViewRoutine || onStartTraining) && <button className={css.viewRoutine} onClick={onViewRoutine ?? onStartTraining}>
           <span>{onViewRoutine ? "Ver rutina" : session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}</span><b aria-hidden="true">→</b>
@@ -195,7 +203,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       </div>}
       {(listening || holdHint) && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Grabando… soltá para enviar" : holdHint}</p>}
       <form className={css.bar} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-        <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
+        <input ref={input} aria-label={manualEntry ? manualEntry === "weight" ? "Ingresar peso" : "Ingresar repeticiones" : "Mensaje para el coach"} inputMode={manualEntry ? "decimal" : undefined} placeholder={manualEntry ? manualEntry === "weight" ? "Peso en kg, por ejemplo 40" : "Repeticiones, por ejemplo 8" : session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
         {text.trim() || boot.prefs.visible.voice === false
           ? <button className={css.round} disabled={!chatReady || busy || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
           : <button type="button" className={`${css.round} ${css.hold} ${listening ? css.on : ""}`} disabled={!chatReady || busy}

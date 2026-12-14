@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import styles from "./AccountAccess.module.css";
 
-const PENDING_LINK_KEY = "gym-agent-account-link-pending-v1";
+export const PENDING_LINK_KEY = "gym-agent-account-link-pending-v1";
 
 type AuthUser = {
   email?: string;

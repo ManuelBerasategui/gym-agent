@@ -4,7 +4,7 @@ import { findTodaySession } from "@/lib/plan";
 import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
 import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
-import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
+import { logVoiceEntry, matchExercise, parseVoice, wordsToDigits } from "@/lib/voice";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, VoiceEntry } from "@/types/gym";
 import { EMPTY_CHAT } from "@/types/gym";
 
@@ -24,10 +24,20 @@ export function openingMessages(boot: AgentBoot): ChatMessage[] {
 
 function nextQuestion(e: VoiceEntry): { asking: ChatState["asking"]; text: string } | null {
   if (e.missing.includes("exercise")) return { asking: "exercise", text: "¿Qué ejercicio hiciste?" };
-  if (e.missing.includes("weight") && e.missing.includes("reps")) return { asking: "weight", text: `¡Bien ahí! ¿Con cuánto peso y cuántas repeticiones hiciste ${e.exerciseName}?` };
-  if (e.missing.includes("weight")) return { asking: "weight", text: `¿Cuánto peso usaste en ${e.exerciseName}? (en kg)` };
   if (e.missing.includes("reps")) return { asking: "reps", text: `¿Cuántas repeticiones hiciste en ${e.exerciseName}?` };
+  if (e.missing.includes("weight")) return { asking: "weight", text: `¿Cuánto peso usaste en ${e.exerciseName}? (en kg)` };
   return null;
+}
+
+function unclearAnswer(state: ChatState, field: "exercise" | "weight" | "reps", session: Session | null): ChatResult {
+  const attempt = state.pendingRetries ?? 0;
+  const name = field === "weight" ? "el peso" : field === "reps" ? "las repeticiones" : "el ejercicio";
+  const replies = [
+    `No pude interpretar ${name} en ese mensaje. Necesito ese dato para registrarlo. Podés escribirlo de nuevo, por ejemplo ${field === "weight" ? "“40 kg”" : field === "reps" ? "“8 repeticiones”" : "“press banca”"}, o cargarlo manualmente en el campo que aparece abajo.`,
+    `Sigo sin poder reconocer ${name}. Para que no demos vueltas, escribilo en números (${field === "weight" ? "40 kg" : field === "reps" ? "8 repeticiones" : "el nombre del ejercicio"}) o usá el ingreso manual.`,
+    `No quedó claro ${name}. Podés ingresarlo manualmente abajo y seguimos desde ahí.`,
+  ];
+  return { reply: replies[Math.min(attempt, replies.length - 1)], state: { ...state, pendingRetries: attempt + 1 }, session };
 }
 
 async function undoLastSet(session: Session): Promise<{ session: Session; text: string }> {
@@ -51,27 +61,31 @@ export type ChatResult = {
 const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "cuerpo completo" };
 
 async function startGroupRoutine(text: string, currentSession: Session | null, state: ChatState): Promise<ChatResult | null> {
-  if (state.asking === "routine_limitations" || state.asking === "routine_limitation_details") return null;
+  if (["routine_limitations", "routine_limitation_details", "session_choice"].includes(state.asking ?? "")) return null;
   const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (!/(\barranco\b|\bempiezo\b|\barrancar\b|\bempezar\b|\bvoy con\b|\bahora hago\b|\bahora arranco\b|\bhoy hago\b|\bhagamos\b|\bquiero arrancar\b|\bquiero empezar\b|\bquiero entrenar\b)/.test(normalized)) return null;
+  if (/(\barm(a|ame|emos)\b.*\brutina\b|\bcre(a|ame)\b.*\brutina\b|\bprepar(a|ame)\b.*\brutina\b)/.test(normalized)) return null;
+  if (/(\bhice\b|\bmeti\b|\bcomplete\b|\btermine\b|\bacabe\b)/.test(normalized)) return null;
+  const hasStartIntent = /(\barranco\b|\barrancar\b|\barranque\b|\bempiezo\b|\bempezar\b|\bvoy con\b|\bmeto\b|\bhago\b|\btoca\b|\bahora\b|\bhoy\b|\bquiero\b|\bya\b|\bdale\b|\bdame\b)/.test(normalized);
+  const isGroupOnly = Boolean(detectGroup(text)) && normalized.length < 80;
+  if (!hasStartIntent && !isGroupOnly) return null;
   // Si nombró un ejercicio puntual, conservar el flujo de ese ejercicio.
   if (parseRoutine(text).length) return null;
   const key = detectGroup(text);
   if (!key) return null;
-  let routine = await getRoutine(key);
-  // create_routine guarda primero en la sesión de hoy. Si todavía no existe una plantilla
-  // personalizada, recuperamos de ahí la rutina que el coach acaba de generar.
-  if (!routine.custom && currentSession?.exercises.length && detectGroup(currentSession.title) === key) {
-    await saveRoutine(key, currentSession.exercises.map((exercise) => ({
-      name: exercise.exercise.name, sets: exercise.targetSets, reps: exercise.targetReps,
-      weightKg: exercise.targetWeightKg, known: true,
-    })), [], GROUP_NAMES[key]);
-    routine = await getRoutine(key);
+  const routine = await getRoutine(key);
+  if (currentSession?.exercises.length && detectGroup(currentSession.title) === key) {
+    const first = currentSession.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
+    return { reply: first ? `Dale, seguimos con ${first.exercise.name}: ${first.targetSets} series de ${first.targetReps}.` : `Ya completaste la rutina de ${routine.title} de hoy. ¿Querés sumar otro ejercicio?`, state: EMPTY_CHAT, session: currentSession };
   }
+  // Sin una rutina propia confirmada, no cargamos una plantilla por sorpresa.
+  if (!routine.custom) return {
+    reply: `Dale, ${GROUP_NAMES[key]}. ¿Ya sabés qué ejercicio vas a hacer o querés que armemos una rutina?`,
+    state: { pending: null, asking: "session_choice", routineDraft: { items: [], days: [argDay(0)], today: true, key } }, session: currentSession,
+  };
   const session = await routineToToday(key);
   const first = session.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
   const names = routine.items.map((item) => item.name).join(", ");
-  return { reply: `Dale, cargué tu rutina de ${routine.title}: ${names}. Arrancá con ${first?.exercise.name ?? routine.items[0]?.name ?? "el primer ejercicio"}; todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session, routine, routineToday: true };
+  return { reply: `Dale, hoy tenés ${routine.title}: ${names}. Seguimos con ${first?.exercise.name ?? routine.items[0]?.name ?? "el primer ejercicio"}; todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session, routine, routineToday: true };
 }
 
 function askRoutineLimitations(key: TemplateKey, days: DayKey[], today: boolean, session: Session | null): ChatResult {
@@ -119,6 +133,29 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
   const t = userText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const startGroup = await startGroupRoutine(userText, session, state);
   if (startGroup) return startGroup;
+  if (state.asking === "session_choice" && state.routineDraft?.key) {
+    const key = state.routineDraft.key;
+    if (/(arm(a|ala|ame|emos)|rutina|prepar(a|ame)|no se|no sé|recomenda|elegi vos)/.test(t)) {
+      return askRoutineLimitations(key, [argDay(0)], true, session);
+    }
+    const items = parseRoutine(userText);
+    if (items.length) {
+      const item = items[0];
+      const added = await addExerciseToSession(session?.id ?? null, item.name, item.sets, item.reps, item.weightKg ?? undefined);
+      const didIt = /(hice|termine|complete|meti|ya hice|acabo de)/.test(t);
+      if (didIt) {
+        const entry = parseVoice(userText, added.session);
+        const question = nextQuestion(entry);
+        if (question) return { reply: question.text, state: { pending: entry, asking: question.asking, pendingRetries: 0 }, session: added.session };
+        return finishEntry(entry, added.session);
+      }
+      return { reply: `Dale, sumé ${added.name} a la sesión de hoy. Cuando termines una serie, contame qué hiciste y lo anoto.`, state: EMPTY_CHAT, session: added.session };
+    }
+    if (/(ya se|ya sé|si|sí|dale|tengo pensado|tengo uno)/.test(t)) {
+      return { reply: "Dale, ¿con qué ejercicio arrancás? Podés decirlo como te salga; si falta algún dato te ayudo a completarlo.", state, session };
+    }
+    return { reply: `Podés decirme el ejercicio con el que empezás o pedirme que te arme la rutina de ${GROUP_NAMES[key]}.`, state, session };
+  }
   const plannedItems = parseRoutine(userText);
   const saysPlanExercise = !/\bmanana\b/.test(t) && !/(hice|termine|complete|ya fueron|meti)/.test(t)
     && /(quiero hacer|voy a|vamos a|sumame|meteme|agregame|agrega|inclui|arranco con|empiezo con)/.test(t);
@@ -222,7 +259,7 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
     const n = wordsToDigits(userText).match(/\d+(?:\.\d+)?/);
     if (state.asking === "exercise") {
       const m = matchExercise(userText, session);
-      if (!m) return { reply: "No encontré ese ejercicio en tu rutina de hoy. Decime el nombre, por ejemplo \"press banca\".", state, session };
+      if (!m) return unclearAnswer(state, "exercise", session);
       entry.sessionExerciseId = m.id; entry.exerciseName = m.name; entry.missing = entry.missing.filter((x) => x !== "exercise");
     } else if (state.asking === "weight") {
       const d = wordsToDigits(userText);
@@ -234,11 +271,11 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
       }
       if (mr && !mk && nums.length === 1) return finishEntry(entry, session);
       const w = wantsPlanned && planned ? planned.targetWeightKg : mk ? +mk[1] : mr ? nums.find((x) => x !== +mr[1]) ?? nums[0] : n ? +n[0] : null;
-      if (w === null) return { reply: "Decime solo el número, en kilos. Ej: 40.", state, session };
+      if (w === null) return unclearAnswer(state, "weight", session);
       entry.weightKg = w; entry.missing = entry.missing.filter((x) => x !== "weight");
     } else {
       const r = wantsPlanned && planned ? planned.targetReps : n ? Math.round(+n[0]) : null;
-      if (r === null) return { reply: "Decime solo el número de repeticiones. Ej: 8.", state, session };
+      if (r === null) return unclearAnswer(state, "reps", session);
       entry.reps = r; entry.missing = entry.missing.filter((x) => x !== "reps");
     }
     return finishEntry(entry, session);
@@ -297,7 +334,7 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
 
 async function finishEntry(entry: VoiceEntry, session: Session): Promise<ChatResult> {
   const q = nextQuestion(entry);
-  if (q) return { reply: q.text, state: { pending: entry, asking: q.asking }, session };
+  if (q) return { reply: q.text, state: { pending: entry, asking: q.asking, pendingRetries: 0 }, session };
   const r = await logVoiceEntry(entry);
   const plural = entry.sets > 1 ? `${entry.sets} series` : "1 serie";
   return { reply: `Anotado: ${plural} de ${entry.exerciseName}, ${entry.reps} × ${kg(entry.weightKg!)} kg. ${r.message}`, state: EMPTY_CHAT, session: r.session };
@@ -354,6 +391,9 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
   const lastText = messages[messages.length - 1]?.text ?? "";
   const startGroup = await startGroupRoutine(lastText, ctx.session, state);
   if (startGroup) return startGroup;
+  // Los turnos que completan una pregunta pendiente usan el estado local exacto;
+  // así el modelo no reinicia el flujo ni vuelve a preguntar desde cero.
+  if (state.asking) return chatTurn(lastText, state, ctx);
   const { data, error } = await supabase.functions.invoke("coach", { body: { messages } });
   if (!error && data?.reply) {
     const session = data.finished ? null : data.changed ? await findTodaySession() : ctx.session;
