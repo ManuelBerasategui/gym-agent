@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { ensureAuth } from "@/lib/gym";
 import styles from "./AccountAccess.module.css";
 
 export const PENDING_LINK_KEY = "gym-agent-account-link-pending-v1";
@@ -58,6 +59,7 @@ export default function AccountAccess() {
         setNotice("Listo. Tu cuenta quedó guardada en este dispositivo y en Supabase.");
       } else if (mode === "account") {
         // Email y contraseña juntos: si Supabase no pide confirmar el email, la cuenta queda lista al instante.
+        await ensureAuth();
         const { data, error: linkError } = await supabase.auth.updateUser(
           { email: email.trim(), password },
           { emailRedirectTo: window.location.origin },

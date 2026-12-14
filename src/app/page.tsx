@@ -15,7 +15,7 @@ import Tour, { TOUR_KEY } from "@/components/Tour";
 import css from "@/components/Structure.module.css";
 import { demoRequested, loadDemoHistory } from "@/lib/demo";
 import { bootAgent, getCalendar, interpretVoice } from "@/lib/agent";
-import { finishSession, logSet, swapExercise } from "@/lib/gym";
+import { ensureAuth, finishSession, logSet, swapExercise } from "@/lib/gym";
 import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
 import { cancelRestNotification, disablePushNotifications, enablePushNotifications, hasDevicePush, pushSupported, scheduleRestNotification } from "@/lib/push";
 import { listenHold, logVoiceEntry, speechSupported } from "@/lib/voice";
@@ -432,6 +432,9 @@ export default function Home() {
       if (accountPassword.length < 6) { setSurveyError("La contraseña tiene que tener al menos 6 caracteres."); return; }
       setSurveySaving(true);
       try {
+        // El onboarding ocurre antes de cargar el gimnasio, así que todavía puede no
+        // existir una sesión anónima que updateUser necesita para vincular el email.
+        await ensureAuth();
         const { data: current } = await supabase.auth.getUser();
         if (current.user && !current.user.is_anonymous) {
           setAccountNotice("Ya tenés una cuenta asociada. Seguimos con tus datos.");
@@ -454,7 +457,9 @@ export default function Home() {
         const why = cause instanceof Error ? cause.message : "No pudimos crear tu cuenta.";
         setSurveyError(why.toLowerCase().includes("identity") || why.toLowerCase().includes("manual")
           ? "Supabase todavía no permite vincular esta cuenta. Podés seguir sin cuenta y guardar tu progreso desde Perfil más tarde."
-          : why);
+          : why.toLowerCase().includes("failed to fetch")
+            ? "No pudimos conectar con el servicio de cuenta. Revisá tu conexión e intentá de nuevo; tus datos del formulario siguen acá."
+            : why);
         return;
       } finally { setSurveySaving(false); }
     }
