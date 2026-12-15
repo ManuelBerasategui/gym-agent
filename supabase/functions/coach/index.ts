@@ -26,7 +26,7 @@ const TOOLS = [
     key: { type: "string", enum: ["push", "pull", "legs", "full"] }, title: str }, ["key", "title"]),
   tool("add_exercise_to_session", "Agrega un ejercicio a la sesión activa de hoy y conserva todo lo que ya está cargado. Usar cuando pide sumar un ejercicio o anuncia que va a empezar uno que no está. No registra series hechas.", {
     exercise: str, sets: num, reps: num, weight_kg: num }, ["exercise"]),
-  tool("log_sets", "Registra series hechas. Llamar SOLO cuando el usuario ya dijo peso y repeticiones.", {
+  tool("log_sets", "Registra series hechas. Llamar SOLO cuando el usuario haya expresado esas repeticiones y ese peso en el mensaje actual o en una respuesta numérica clara a una pregunta específica. Nunca completar datos por el objetivo de rutina ni inferir esfuerzo.", {
     exercise: str, sets: { type: "array", items: { type: "object", properties: { reps: num, weight_kg: num }, required: ["reps", "weight_kg"] } },
     feel: { type: "string", enum: ["easy", "ok", "hard"] }, next_weight_kg: num, next_reps: num, is_warmup: { type: "boolean" } }, ["exercise", "sets"]),
   tool("swap_exercise", "Cambia un ejercicio de hoy por otro del catálogo.", { from: str, to: str }, ["from", "to"]),
@@ -69,6 +69,74 @@ Deno.serve(async (req) => {
     const meals: any[] = must(await db.from("food_meals").select("food_date,name,calories_kcal,protein_g,carbohydrates_g,fat_g").gte("food_date", new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)).order("food_date", { ascending: false }).limit(60)) ?? [];
 
     const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    const spokenNumbers: Record<string, string> = {
+      cero: "0", una: "1", uno: "1", un: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9", diez: "10",
+      once: "11", doce: "12", trece: "13", catorce: "14", quince: "15", veinte: "20", treinta: "30", cuarenta: "40", cincuenta: "50", sesenta: "60", setenta: "70", ochenta: "80", noventa: "90",
+    };
+    const withSpokenNumbers = (value: string) => norm(value).replace(/\b(cero|una|uno|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\b/g, (word) => spokenNumbers[word]);
+    const lastUserText = String(history.at(-1)?.content ?? "");
+    const previousAssistantText = [...history.slice(0, -1)].reverse().find((message) => message.role === "assistant")?.content ?? "";
+    const normalizedPreviousAssistant = norm(previousAssistantText);
+    const asksOnlyReps = /(?:cuantas|cuantos).{0,20}(?:repeticiones|reps|repes)|(?:repeticiones|reps|repes).{0,20}\?/.test(normalizedPreviousAssistant) && !/(peso|kilos?|kg)/.test(normalizedPreviousAssistant);
+    const asksOnlyWeight = /(?:cuanto|con cuanto).{0,20}(?:peso|kilos?|kg)|(?:peso|kilos?|kg).{0,20}\?/.test(normalizedPreviousAssistant) && !/(repeticiones|reps|repes)/.test(normalizedPreviousAssistant);
+    const asksForSetData = /\?/.test(previousAssistantText) && /(repeticiones|reps|repes|peso|kilos?|kg)/.test(normalizedPreviousAssistant);
+    const metricsFromText = (value: string) => {
+      const text = withSpokenNumbers(value);
+      let reps: number | null = null, weightKg: number | null = null;
+      const setRep = text.match(/\b(\d+)\s*series?\s*(?:de|x|por)?\s*(\d+)\b/) ?? text.match(/\b(\d+)\s*x\s*(\d+)\b/);
+      if (setRep) reps = Number(setRep[2]);
+      const repLabel = text.match(/\b(\d+)\s*(?:repeticiones?|reps?|repes?)\b/);
+      if (repLabel) reps = Number(repLabel[1]);
+      const kgLabel = text.match(/\b(\d+(?:[.,]\d+)?)\s*(?:kg|kilos?|kilogramos?)\b/);
+      if (kgLabel) weightKg = Number(kgLabel[1].replace(",", "."));
+      const repsWithWeight = text.match(/\b(\d+)\s*(?:reps?|repes?|repeticiones?)?\s+con\s+(\d+(?:[.,]\d+)?)\b/);
+      if (repsWithWeight) { reps ??= Number(repsWithWeight[1]); weightKg ??= Number(repsWithWeight[2].replace(",", ".")); }
+      const weightWithCon = text.match(/\bcon\s+(\d+(?:[.,]\d+)?)\s*(?:kg|kilos?)?\b/);
+      if (weightWithCon && reps !== Number(weightWithCon[1])) weightKg ??= Number(weightWithCon[1].replace(",", "."));
+      const numbers = text.match(/\b\d+(?:[.,]\d+)?\b/g) ?? [];
+      if (numbers.length === 1) {
+        const only = Number(numbers[0].replace(",", "."));
+        if (reps === null && asksOnlyReps) reps = only;
+        if (weightKg === null && asksOnlyWeight) weightKg = only;
+      }
+      return { reps, weightKg, numbers: numbers.map((number) => Number(number.replace(",", "."))) };
+    };
+    const userMetrics = metricsFromText(lastUserText);
+    // Recupera un número desnudo solo si fue una respuesta directa a una pregunta de ese dato.
+    for (let i = history.length - 2; i >= 0 && i >= history.length - 7; i--) {
+      if (history[i].role !== "user" || history[i + 1]?.role !== "assistant") continue;
+      const explicitEarlier = metricsFromText(history[i].content);
+      if (userMetrics.reps === null && explicitEarlier.reps !== null) userMetrics.reps = explicitEarlier.reps;
+      if (userMetrics.weightKg === null && explicitEarlier.weightKg !== null) userMetrics.weightKg = explicitEarlier.weightKg;
+      const answerText = withSpokenNumbers(history[i].content);
+      const count = answerText.match(/\b\d+(?:[.,]\d+)?\b/g) ?? [];
+      if (count.length !== 1) continue;
+      const asked = norm(history[i + 1].content);
+      if (userMetrics.reps === null && /repeticiones|reps|repes/.test(asked) && !/(peso|kg|kilos?)/.test(asked)) userMetrics.reps = Number(count[0]);
+      if (userMetrics.weightKg === null && /(peso|kg|kilos?)/.test(asked) && !/(repeticiones|reps|repes)/.test(asked)) userMetrics.weightKg = Number(count[0].replace(",", "."));
+    }
+    const explicitFeel = (() => {
+      const text = norm(lastUserText);
+      if (/\b(facil|liviano|liviana|sobrado|sobrada)\b/.test(text)) return "easy";
+      if (/\b(justo|justa|normal)\b/.test(text)) return "ok";
+      if (/\b(duro|dura|pesado|pesada|dificil|me costo|me costó)\b/.test(text)) return "hard";
+      return null;
+    })();
+    const cleanUnsupportedFeel = (reply: string) => {
+      if (explicitFeel !== null) return reply;
+      const sentences = reply.split(/(?<=[.!?])\s+/);
+      let removedFeeling = false;
+      return sentences.filter((sentence) => {
+        const text = norm(sentence);
+        if (/(se sintio|te sentiste|estuvo (?:muy )?(?:facil|pesad|duro|dificil)|fue (?:muy )?(?:facil|pesad|duro|dificil)|te costo|se te hizo (?:facil|pesad|duro|dificil)/.test(text)) {
+          removedFeeling = true;
+          return false;
+        }
+        if (removedFeeling && /\b(bajamos|subimos|mantene|mantenemos|descansa|descans[aá])\b/.test(text)) { removedFeeling = false; return false; }
+        removedFeeling = false;
+        return true;
+      }).join(" ").trim() || "Serie anotada.";
+    };
     const find = (n: string) => {
       const sought = norm(String(n));
       const exact = catalog.find((c) => norm(c.name) === sought || (c.aliases ?? []).some((alias: string) => norm(alias) === sought));
@@ -96,6 +164,7 @@ Deno.serve(async (req) => {
       target_weight_kg: o.weight_kg ?? lastWeight(ex.name) ?? ex.default_weight_kg, rest_seconds: ex.rest_seconds });
 
     let changed = false, finished = false;
+    let blockedLogClarification: string | null = null;
     const actions: Record<string, (a: any) => Promise<unknown>> = {
       async create_routine(a) {
         const items = a.exercises.slice(0, 10).map((e: any) => ({ e, ex: find(e.name) }));
@@ -151,15 +220,40 @@ Deno.serve(async (req) => {
         return `${ex.name} agregado al final de la rutina de hoy. No se registraron series.`;
       },
       async log_sets(a) {
-        const ex = find(a.exercise); const s = await ensure("Entrenamiento libre");
+        const exerciseName = String(a.exercise ?? "ese ejercicio");
+        const ex = find(a.exercise);
+        const noExternalLoad = ex.modality === "calisthenics" || ex.modality === "cardio";
+        if (noExternalLoad) userMetrics.weightKg = 0;
+        const userNorm = norm(lastUserText);
+        const reportsSet = /\b(hice|hizo|acabo de|termine|complete|met[ií]|registre|anote|una serie|series|repeticiones|reps|repes)\b/.test(userNorm)
+          || (asksForSetData && (userMetrics.reps !== null || userMetrics.weightKg !== null))
+          || (userMetrics.reps !== null && userMetrics.weightKg !== null);
+        if (!reportsSet) {
+          blockedLogClarification = `¿Qué serie hiciste de ${exerciseName}? Contame las repeticiones y el peso para poder anotarla.`;
+          return { clarification: blockedLogClarification };
+        }
+        if (userMetrics.reps === null || !Number.isFinite(userMetrics.reps) || userMetrics.reps < 1) {
+          blockedLogClarification = `¿Cuántas repeticiones hiciste en ${exerciseName}?`;
+          return { clarification: blockedLogClarification };
+        }
+        if (userMetrics.weightKg === null || !Number.isFinite(userMetrics.weightKg) || userMetrics.weightKg < 0) {
+          blockedLogClarification = `¿Cuánto peso usaste en ${exerciseName}? Podés decir “40 kg” o “peso corporal”.`;
+          return { clarification: blockedLogClarification };
+        }
+        if (!Array.isArray(a.sets) || !a.sets.length || a.sets.length > 10 || a.sets.some((set: any) => Number(set.reps) !== userMetrics.reps || Number(set.weight_kg) !== userMetrics.weightKg)) {
+          blockedLogClarification = `Entendí ${userMetrics.reps} repeticiones y ${userMetrics.weightKg} kg en ${exerciseName}, pero no voy a registrar otro valor. ¿Es correcto?`;
+          return { clarification: blockedLogClarification };
+        }
+        const s = await ensure("Entrenamiento libre");
         let se = s.session_exercises.find((x: any) => x.exercise_id === ex.id);
         if (!se) se = { ...must(await db.from("session_exercises").insert(row(s, ex, s.session_exercises.length + 1, { sets: a.sets.length })).select().single()) as any, sets: [] };
         const warmup = a.is_warmup === true;
         const base = se.sets.filter((x: any) => !x.is_warmup).length;
-        const noExternalLoad = ex.modality === "calisthenics" || ex.modality === "cardio";
-        must(await db.from("sets").insert(a.sets.slice(0, 10).map((x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: warmup ? base : base + i + 1, reps: Math.round(x.reps), weight_kg: noExternalLoad ? 0 : x.weight_kg, feel: warmup ? null : a.feel ?? null, is_warmup: warmup }))));
+        const explicitSetCount = Number(withSpokenNumbers(lastUserText).match(/\b(\d+)\s*series?\b/)?.[1] ?? 0);
+        const acceptedSets = a.sets.slice(0, explicitSetCount ? Math.min(10, explicitSetCount) : 1);
+        must(await db.from("sets").insert(acceptedSets.map((_x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: warmup ? base : base + i + 1, reps: Math.round(userMetrics.reps!), weight_kg: noExternalLoad ? 0 : userMetrics.weightKg, feel: warmup ? null : explicitFeel, is_warmup: warmup }))));
         if (!warmup) must(await db.from("session_exercises").update({ target_weight_kg: noExternalLoad ? 0 : a.next_weight_kg ?? a.sets.at(-1).weight_kg, target_reps: a.next_reps ?? se.target_reps }).eq("id", se.id));
-        return { guardadas: a.sets.length, total_hoy: base + a.sets.length, objetivo: se.target_sets };
+        return { guardadas: acceptedSets.length, total_hoy: base + acceptedSets.length, objetivo: se.target_sets };
       },
       async swap_exercise(a) {
         const s = await getSession(); const from = find(a.from), to = find(a.to);
@@ -227,14 +321,17 @@ REGLAS
 - Si agrega un ejercicio de otro grupo durante una sesión actual, anotálo en esa misma sesión y clasificá el movimiento por su grupo real. No modifiques otra rutina recurrente por inferencia; al terminar, podés ofrecer guardar la sesión como rutina.
 - Si el usuario pide cambiar una variante (barra, mancuerna, máquina), usá swap_exercise con el equivalente correcto del catálogo y confirmá el cambio aplicado.
 - Si cuenta series pero falta peso o repeticiones, preguntá solo el dato que falta. Si la respuesta siguiente no se interpreta, explicá por qué y ofrecé un ejemplo distinto o entrada manual; no repitas la misma pregunta.
-- Cuando tengas todo, usá log_sets y confirmá con lo que sigue. Si hizo todas las repeticiones y la sintió fácil, proponé subir 2,5 kg (1 kg en pesos chicos). Si le costó, mantené o bajá.
+- Registrá únicamente los datos que la persona dijo. El objetivo de la rutina no demuestra cuántas repeticiones hizo en esta serie. Si dice “hice una serie” sin repeticiones o peso, preguntá un dato por vez y esperá la respuesta; no llames log_sets hasta tener ambos.
+- En una respuesta como “8 reps, 40 kg”, usá exactamente esos números. Si responde solo un número, asociálo al dato que preguntaste inmediatamente antes; si preguntaste dos cosas a la vez, no adivines cuál quiso decir y pedí una aclaración.
+- No inventes cómo se sintió la serie. Solo registrá feel si la persona describió explícitamente el esfuerzo en este intercambio. Si no lo dijo, dejá feel sin valor y no afirmes que fue fácil, pesada o difícil.
+- Cuando tengas repeticiones y peso explícitos, usá log_sets y confirmá solo lo guardado. Recomendá cambios de carga únicamente con información objetiva o con una sensación que la persona haya expresado.
 - Al cerrar una sesión libre, resumí lo registrado. Guardá la sesión como historial y preguntá antes de guardar esos ejercicios como rutina recurrente.
 - En una sesión libre, después de que queden registrados 3 ejercicios distintos, preguntá una sola vez si terminó o va a hacer otro. Si dice que sigue, no repitas la pregunta tras cada serie; esperá a que cierre o aparezca una pausa natural.
 - Si el usuario acepta guardar esa sesión como rutina, usá save_session_as_routine con el grupo/día acordado. Nunca llames esa herramienta antes de una aceptación clara.
 - Compará las series recientes por ejercicio para hablar de progreso o estancamiento con datos concretos; excluí calentamientos. Si hay comidas registradas, ofrecé revisar su seguimiento junto con el objetivo, sin afirmar que la comida causó un resultado.
 - En calistenia no propongas kilos: ajustá el objetivo en repeticiones. En cardio, reps representa minutos de actividad; guardá peso 0 y no lo presentes como una carga.
 - Si pide una rutina y no sabés qué quiere trabajar o su nivel, hacé una sola pregunta. Si ya alcanza, usá create_routine (4 a 6 ejercicios) y resumila.
-- Si una máquina está ocupada, elegí un equivalente del mismo grupo y usá swap_exercise.
+- Si una máquina está ocupada, elegí un equivalente del mismo grupo y usá swap_exercise. Si pregunta si después puede volver al ejercicio original, explicá que sí y, si pide volver ahora, agregalo de nuevo a la sesión sin borrar lo ya hecho.
 - Puede pedirte cambiar la pantalla (ocultar calendario, etc.) o el plan semanal: hacelo con las herramientas.
 - Nunca digas que guardaste o cambiaste algo si la herramienta no respondió bien.
 - Ante dolor fuerte, mareo o lesión: que pare y consulte a un profesional. No diagnostiques.
@@ -253,11 +350,13 @@ Catálogo: ${catalog.map((c) => `${c.name} (${c.modality ?? "weights"}, ${c.equi
       if (!res.ok) { console.error("llm", res.status, (await res.text()).slice(0, 400)); return json({ error: "llm_failed", changed }, 502); }
       const m = (await res.json()).choices[0].message;
       messages.push(m);
-      if (!m.tool_calls?.length) return json({ reply: m.content || "Listo.", changed, finished });
+      if (!m.tool_calls?.length) return json({ reply: cleanUnsupportedFeel(String(m.content || "Listo.")), changed, finished });
       for (const c of m.tool_calls) {
         let out: unknown;
-        try { out = await actions[c.function.name](JSON.parse(c.function.arguments || "{}")); changed = true; }
+        try { out = await actions[c.function.name](JSON.parse(c.function.arguments || "{}")); }
         catch (e) { out = { error: (e as Error).message }; }
+        if (blockedLogClarification) return json({ reply: blockedLogClarification, changed, finished });
+        if (!out || typeof out !== "object" || !("error" in out)) changed = true;
         messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(out) });
       }
     }

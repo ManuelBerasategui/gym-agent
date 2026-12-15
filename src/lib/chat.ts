@@ -110,7 +110,7 @@ async function continueGuidedRoutine(text: string, state: ChatState, session: Se
   const items = explicitExerciseItems(text);
   const cardio = /\b(bici|bicicleta|correr|trote|running|cardio)\b/.test(normalized);
   const closingText = normalized.replace(/[.!?,]/g, " ").replace(/\s+/g, " ").trim();
-  const saysDone = /^(no|nada mas|nada mas por hoy|eso es todo|termine|terminamos|listo por hoy|ya esta|no hago mas|no voy a hacer mas)$/.test(closingText);
+  const saysDone = /^(?:(?:no|dale|bueno|listo)[\s]+)*(?:nada mas(?: por hoy)?|no hago (?:nada )?mas|no voy a hacer mas|eso es todo|termine|terminamos|listo por hoy|ya esta|hasta ahi|con eso estoy)$/.test(closingText);
 
   if (cardio) {
     const prefs = await getPrefs();
@@ -120,13 +120,13 @@ async function continueGuidedRoutine(text: string, state: ChatState, session: Se
   }
 
   if (draft.workflow === "confirm_routine_save") {
-    if (/^(si|sí|dale|de una|guardala|guardemos|quiero|obvio|ok)([.! ]|$)/.test(normalized)) {
+    if (/^(si|sí|dale|de una|guardala|guardemos|quiero|obvio|ok)([.!?, ]|$)/.test(normalized)) {
       if (!draft.items.length || !draft.key) return { reply: "No encontré ejercicios para guardar. Decime qué vas a hacer hoy y los armamos.", state: captureState({ ...draft, workflow: "today_capture", key: undefined }, "routine_group"), session };
       const title = draft.key === "full" ? "Rutina de hoy" : GROUP_NAMES[draft.key];
       const saved = await saveRoutine(draft.key, draft.items, [argDay(0)], title);
       return { reply: `Listo, guardé ${saved.items.length} ejercicios como rutina de hoy y los asigné a este día.`, state: EMPTY_CHAT, session, routine: saved, routineToday: true };
     }
-    if (/^(no|ahora no|no por ahora|no quiero)([.! ]|$)/.test(normalized)) return { reply: "Dale, queda armado para hoy. No lo guardé como rutina recurrente.", state: EMPTY_CHAT, session };
+    if (/^(no|ahora no|no por ahora|no quiero)([.!?, ]|$)/.test(normalized)) return { reply: "Dale, queda armado para hoy. No lo guardé como rutina recurrente.", state: EMPTY_CHAT, session };
     return { reply: "¿Querés que lo guarde como una rutina recurrente para este día?", state, session };
   }
 
