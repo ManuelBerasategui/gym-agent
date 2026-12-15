@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { listenHold, speechSupported, wordsToDigits } from "@/lib/voice";
 import css from "./CoachSandbox.module.css";
 
 type Message = { role: "coach" | "you"; text: string };
@@ -27,10 +28,14 @@ export default function CoachSandbox() {
   const [targetWeight, setTargetWeight] = useState("");
   const [setReps, setSetReps] = useState("");
   const [setWeight, setSetWeight] = useState("");
+  const [listening, setListening] = useState(false);
+  const [voiceHint, setVoiceHint] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const stopListening = useRef<((cancel?: boolean) => void) | null>(null);
 
   useEffect(() => { end.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [messages, floatingOpen]);
+  useEffect(() => () => stopListening.current?.(true), []);
 
   function reply(text: string) { setMessages((items) => [...items, { role: "coach", text }]); }
   function you(text: string) { setMessages((items) => [...items, { role: "you", text }]); }
@@ -90,9 +95,10 @@ export default function CoachSandbox() {
     const normalized = words(text);
 
     if (view === "exercise" && active) {
-      const reps = normalized.match(/\b(\d+)\s*(?:repeticiones|reps|repes)\b/)?.[1];
-      const weight = normalized.match(/\b(\d+(?:[.,]\d+)?)\s*(?:kg|kilos?)\b/)?.[1];
-      const count = normalized.match(/\b(\d+)\s*series?\b/)?.[1];
+      const spokenNumbers = wordsToDigits(normalized);
+      const reps = spokenNumbers.match(/\b(\d+)\s*(?:repeticiones|reps|repes)\b/)?.[1];
+      const weight = spokenNumbers.match(/\b(\d+(?:[.,]\d+)?)\s*(?:kg|kilos?)\b/)?.[1];
+      const count = spokenNumbers.match(/\b(\d+)\s*series?\b/)?.[1];
       if (reps && weight) {
         logSet(Number(reps), Number(weight.replace(",", ".")), Number(count ?? 1));
         return;
@@ -148,6 +154,24 @@ export default function CoachSandbox() {
     reply("Esta parte de la prueba ya terminó. Reiniciá para volver a empezar.");
   }
 
+  function holdStart(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    if (stopListening.current) return;
+    if (!speechSupported()) { setVoiceHint("Este navegador no permite dictar. Probá con Chrome o escribí el mensaje."); return; }
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Captura opcional para soltar fuera del botón. */ }
+    setVoiceHint("Escuchando… soltá para enviar"); setListening(true);
+    const stop = listenHold((transcript) => { stopListening.current = null; setListening(false); setVoiceHint(""); send(transcript); }, (error) => { stopListening.current = null; setListening(false); setVoiceHint(error); });
+    stopListening.current = stop;
+  }
+
+  function holdEnd(cancel = false) {
+    const stop = stopListening.current;
+    if (!stop) return;
+    stopListening.current = null;
+    stop(cancel); setListening(false);
+    setVoiceHint(cancel ? "Grabación cancelada." : "");
+  }
+
   function restart() {
     setMessages([{ role: "coach", text: welcome }]);
     setStep("choice"); setView("chat"); setFloatingOpen(false); setCompleted([]); setQueued([]); setSelectedExercise(""); setActive(null); setDraft("");
@@ -167,7 +191,7 @@ export default function CoachSandbox() {
       {step === "done" && <button className={css.restart} onClick={restart}>Probar otra vez desde cero</button>}
       <div ref={end} />
     </div>
-    {step !== "choice" && step !== "done" && step !== "configure" && <form className={css.composer} onSubmit={(event) => { event.preventDefault(); send(); }}><input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Escribile al coach…" aria-label="Mensaje" /><button disabled={!draft.trim()} aria-label="Enviar">↑</button></form>}
+    {step !== "choice" && step !== "done" && step !== "configure" && <><form className={css.composer} onSubmit={(event) => { event.preventDefault(); send(); }}><input ref={input} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Escribile al coach…" aria-label="Mensaje" /><button disabled={!draft.trim()} aria-label="Enviar">↑</button><button type="button" className={`${css.mic} ${listening ? css.micOn : ""}`} aria-label="Mantené apretado para hablar" onPointerDown={holdStart} onPointerUp={() => holdEnd()} onPointerLeave={() => holdEnd(true)} onPointerCancel={() => holdEnd(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></svg></button></form>{voiceHint && <p className={css.voiceHint} role="status">{voiceHint}</p>}</>}
   </>;
 
   return <main className={css.page}>
