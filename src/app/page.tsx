@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
+import CoachSandbox from "@/components/CoachSandbox";
 import AccountAccess, { PENDING_LINK_KEY } from "@/components/AccountAccess";
 import DeveloperReset from "@/components/DeveloperReset";
 import FoodScreen from "@/components/FoodScreen";
@@ -75,6 +76,7 @@ function getMissingQuestion(missing?: string) {
 function datePart(date: string) { return Number(date.slice(8, 10)); }
 
 export default function Home() {
+  const [coachSandbox, setCoachSandbox] = useState(false);
   const [surveyChecked, setSurveyChecked] = useState(false);
   const [surveyDone, setSurveyDone] = useState(false);
   const [surveyStep, setSurveyStep] = useState(0);
@@ -124,6 +126,13 @@ export default function Home() {
       const now = new Date();
       setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() + 1 });
       try {
+        if (new URLSearchParams(window.location.search).get("coach-demo") === "1") {
+          setCoachSandbox(true);
+          setSurveyChecked(true);
+          setSurveyDone(true);
+          setLoading(false);
+          return;
+        }
         // ?nuevo=1: arranca de cero como usuario nuevo (otra sesión anónima, sin los datos anteriores).
         if (new URLSearchParams(window.location.search).get("nuevo") === "1") {
           window.localStorage.clear(); window.sessionStorage.clear();
@@ -145,6 +154,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("coach-demo") === "1") return;
     void supabase.auth.getUser().then(({ data }) => {
       if (data.user && !data.user.is_anonymous) {
         setAccountSubmitted(true);
@@ -154,6 +164,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (coachSandbox) return;
     if (!surveyChecked || !surveyDone) return;
     let cancelled = false;
     (demoRequested() ? loadDemoHistory() : Promise.resolve()).then(() => bootAgent()).then((result) => {
@@ -165,7 +176,7 @@ export default function Home() {
       if (!cancelled) setError(errorText(cause));
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [surveyChecked, surveyDone, bootAttempt]);
+  }, [surveyChecked, surveyDone, bootAttempt, coachSandbox]);
 
   useEffect(() => {
     if (page !== "calendar" || calendarMode !== "list" || calendarLoading) return;
@@ -531,6 +542,7 @@ export default function Home() {
     </main>;
   }
 
+  if (coachSandbox) return <CoachSandbox />;
   if (!surveyChecked) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><div className="loading-state"><span className="loading-mark" /><p>Un segundo…</p></div></main>;
   if (!surveyDone && !started) return <Landing onStart={() => { setStarted(true); window.scrollTo(0, 0); }} />;
   if (!surveyDone) return renderSurvey();

@@ -1,0 +1,11 @@
+.page{min-height:100dvh;background:#eef2f7;color:#1c2630;padding:0 18px 22px;display:flex;flex-direction:column;font-family:inherit}
+.top{width:min(100%,760px);margin:0 auto;padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #dce3e9}
+.top div{display:flex;flex-direction:column;gap:3px}.top strong{font-size:17px}.top span,.page footer{font-size:12px;color:#758391}
+.top button,.restart{border:1px solid #bfe7d1;border-radius:13px;background:#fff;color:#176b45;padding:10px 14px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.chat{width:min(100%,760px);flex:1;min-height:0;margin:16px auto 10px;border:1px solid #dfe6ec;border-radius:22px;background:#f7f9fc;box-shadow:0 12px 36px #26344612;display:flex;flex-direction:column;overflow:hidden}
+.messages{flex:1;min-height:300px;overflow-y:auto;padding:20px 16px 10px;display:flex;flex-direction:column;gap:10px}
+.message{max-width:88%;margin:0;padding:12px 15px;border-radius:19px;font-size:16px;line-height:1.45;overflow-wrap:anywhere}.coach{align-self:flex-start;background:#fff;box-shadow:0 5px 16px #2634460a;border-bottom-left-radius:5px}.user{align-self:flex-end;background:#26c876;color:white;border-bottom-right-radius:5px}
+.choices{display:grid;gap:9px;margin:2px 0 8px}.choices button{display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:0 16px;border:1px solid #cbe9d8;border-radius:16px;background:white;color:#176b45;font:inherit;font-weight:750;text-align:left;cursor:pointer}.choices span{font-size:21px}
+.composer{display:flex;gap:9px;padding:12px;border-top:1px solid #e1e7ec;background:#fff}.composer input{flex:1;min-width:0;height:52px;padding:0 16px;border:1px solid #dce4e9;border-radius:26px;color:#1c2630;font:inherit;font-size:16px}.composer button{width:52px;height:52px;border:0;border-radius:17px;background:#26c876;color:white;font-size:26px;cursor:pointer}.composer button:disabled{opacity:.5}
+.restart{margin:0 12px 12px;background:#e9f8ef}.page footer{width:min(100%,760px);margin:0 auto;text-align:center;line-height:1.5}
+@media(max-width:520px){.page{padding:0 10px 12px}.top{padding:12px 2px}.chat{margin:10px auto;border-radius:18px}.messages{padding:15px 11px 8px}.message{font-size:15px}}
