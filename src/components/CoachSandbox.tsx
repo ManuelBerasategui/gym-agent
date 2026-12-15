@@ -22,11 +22,11 @@ export default function CoachSandbox() {
   const [queued, setQueued] = useState<string[]>([]);
   const [selectedExercise, setSelectedExercise] = useState("");
   const [active, setActive] = useState<ExerciseRecord | null>(null);
-  const [targetSets, setTargetSets] = useState("3");
-  const [targetReps, setTargetReps] = useState("10");
-  const [targetWeight, setTargetWeight] = useState("20");
-  const [setReps, setSetReps] = useState("10");
-  const [setWeight, setSetWeight] = useState("20");
+  const [targetSets, setTargetSets] = useState("");
+  const [targetReps, setTargetReps] = useState("");
+  const [targetWeight, setTargetWeight] = useState("");
+  const [setReps, setSetReps] = useState("");
+  const [setWeight, setSetWeight] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -45,14 +45,14 @@ export default function CoachSandbox() {
   function beginNext(name: string, rest: string[]) {
     setSelectedExercise(name);
     setQueued(rest);
-    setTargetSets("3"); setTargetReps("10"); setTargetWeight("20");
+    setTargetSets(""); setTargetReps(""); setTargetWeight("");
     setStep("configure");
     setView("chat"); setFloatingOpen(false);
   }
 
   function startExercise() {
     const sets = Number(targetSets), reps = Number(targetReps), weight = Number(targetWeight.replace(",", "."));
-    if (!selectedExercise || !Number.isInteger(sets) || sets < 1 || sets > 20 || !Number.isInteger(reps) || reps < 1 || reps > 100 || !Number.isFinite(weight) || weight < 0 || weight > 1000) return;
+    if (!selectedExercise || !targetSets.trim() || !targetReps.trim() || !targetWeight.trim() || !Number.isInteger(sets) || sets < 1 || sets > 20 || !Number.isInteger(reps) || reps < 1 || reps > 100 || !Number.isFinite(weight) || weight < 0 || weight > 1000) return;
     const exercise = { name: selectedExercise, targetSets: sets, targetReps: reps, targetWeight: weight, sets: [] };
     setActive(exercise); setSetReps(String(reps)); setSetWeight(String(weight));
     setStep("exercises"); setView("exercise");
@@ -159,10 +159,10 @@ export default function CoachSandbox() {
       {step === "choice" && <div className={css.choices}><button onClick={() => pick("existing")}>Ya tengo una rutina <span>→</span></button><button onClick={() => pick("build")}>Quiero que me armes una <span>→</span></button></div>}
       {step === "configure" && <form className={css.setup} onSubmit={(event) => { event.preventDefault(); startExercise(); }}>
         <strong>Prepará {selectedExercise}</strong><div className={css.fields}>
-          <label>Series<input type="number" min="1" max="20" value={targetSets} onChange={(event) => setTargetSets(event.target.value)} /></label>
-          <label>Repeticiones<input type="number" min="1" max="100" value={targetReps} onChange={(event) => setTargetReps(event.target.value)} /></label>
-          <label>Peso (kg)<input type="number" min="0" step="0.5" value={targetWeight} onChange={(event) => setTargetWeight(event.target.value)} /></label>
-        </div><button className={css.primary}>Empezar este ejercicio <span>→</span></button>
+          <label>Series<input required type="number" min="1" max="20" value={targetSets} onChange={(event) => setTargetSets(event.target.value)} /></label>
+          <label>Repeticiones<input required type="number" min="1" max="100" value={targetReps} onChange={(event) => setTargetReps(event.target.value)} /></label>
+          <label>Peso (kg; 0 si no usás)<input required type="number" min="0" step="0.5" value={targetWeight} onChange={(event) => setTargetWeight(event.target.value)} /></label>
+        </div><button className={css.primary} disabled={!targetSets.trim() || !targetReps.trim() || !targetWeight.trim()}>Empezar este ejercicio <span>→</span></button>
       </form>}
       {step === "done" && <button className={css.restart} onClick={restart}>Probar otra vez desde cero</button>}
       <div ref={end} />
