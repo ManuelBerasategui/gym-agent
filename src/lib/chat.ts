@@ -54,38 +54,152 @@ async function undoLastSet(session: Session): Promise<{ session: Session; text: 
 export type ChatContext = { session: Session | null; brief: DailyBrief; currentExerciseId?: string };
 export type ChatResult = {
   reply: string; state: ChatState; session: Session | null; finished?: boolean;
+  offerCardio?: string;
+  cardioDistanceActivity?: string;
   /** Rutina que se acaba de guardar (para mostrar "Rutina lista"). routineToday: quedó cargada como el entrenamiento de hoy. */
   routine?: Routine; routineToday?: boolean;
 };
 
 const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "cuerpo completo" };
 
-async function startGroupRoutine(text: string, currentSession: Session | null, state: ChatState): Promise<ChatResult | null> {
-  if (["routine_limitations", "routine_limitation_details", "session_choice"].includes(state.asking ?? "")) return null;
+type GuidedRoutineDraft = NonNullable<ChatState["routineDraft"]> & { workflow?: "today_capture" | "confirm_routine_save" };
+const isGuidedDraft = (state: ChatState): state is ChatState & { routineDraft: GuidedRoutineDraft } =>
+  ["today_capture", "confirm_routine_save"].includes((state.routineDraft as GuidedRoutineDraft | null | undefined)?.workflow ?? "");
+
+function isGroupOnly(text: string, group: TemplateKey | null): boolean {
+  if (!group) return false;
+  const remainder = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(hoy|ahora|voy|vamos|a|hacer|hago|hacemos|arranco|arrancar|empiezo|empezar|con|toca|quiero|me toca|entreno|entrenar|salgo|salir|meto|pecho|pectorales|hombro|hombros|triceps|espalda|dorsal|biceps|pierna|piernas|gluteos|cuadriceps|tren inferior|cuerpo completo|full body|y|tambien|ademas|de|el|la|los|las|un|una|grupo|muscular)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  return remainder.length < 5;
+}
+
+function groupPrompt(text: string, key: TemplateKey): string {
+  const t = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (key === "push" && /pecho/.test(t) && /hombro|triceps/.test(t)) return "pecho, hombros y tríceps";
+  if (key === "push" && /hombro/.test(t) && !/pecho/.test(t)) return "hombros";
+  if (key === "push" && /triceps/.test(t) && !/pecho|hombro/.test(t)) return "tríceps";
+  if (key === "pull" && /espalda/.test(t) && /biceps/.test(t)) return "espalda y bíceps";
+  if (key === "pull" && /biceps/.test(t) && !/espalda/.test(t)) return "bíceps";
+  return key === "push" ? "pecho" : key === "pull" ? "espalda" : key === "legs" ? "piernas" : "cuerpo completo";
+}
+
+function explicitExerciseItems(text: string): ParsedRoutineItem[] {
   const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return parseRoutine(text).filter((item) => item.name !== "Tríceps en polea" || /triceps.{0,14}(polea|cable)|(?:polea|cable).{0,14}triceps/.test(normalized));
+}
+
+function groupForExercise(item: ParsedRoutineItem): TemplateKey {
+  const detected = detectGroup("", [item]);
+  if (detected) return detected;
+  const name = item.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/(press|flexion|lagartija|fondo|triceps|hombro|apertura)/.test(name)) return "push";
+  if (/(dominada|remo|curl|jalon|espalda|biceps)/.test(name)) return "pull";
+  if (/(sentadilla|prensa|peso muerto|gemelo|estocada|pierna|gluteo)/.test(name)) return "legs";
+  return "full";
+}
+
+function captureState(draft: GuidedRoutineDraft, asking: "routine_group" | "routine_exercises"): ChatState {
+  return { pending: null, asking, routineDraft: draft };
+}
+
+async function continueGuidedRoutine(text: string, state: ChatState, session: Session | null): Promise<ChatResult> {
+  const draft = state.routineDraft as GuidedRoutineDraft;
+  const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const group = detectGroup(text);
+  const items = explicitExerciseItems(text);
+  const cardio = /\b(bici|bicicleta|correr|trote|running|cardio)\b/.test(normalized);
+  const closingText = normalized.replace(/[.!?,]/g, " ").replace(/\s+/g, " ").trim();
+  const saysDone = /^(no|nada mas|nada mas por hoy|eso es todo|termine|terminamos|listo por hoy|ya esta|no hago mas|no voy a hacer mas)$/.test(closingText);
+
+  if (cardio) {
+    const prefs = await getPrefs();
+    const name = /\b(bici|bicicleta)\b/.test(normalized) ? "Bicicleta fija" : "Correr";
+    if (!prefs.profile.trainingModes?.includes("cardio")) return { reply: "Veo que querés hacer cardio. ¿Querés sumarlo a tu perfil para incluirlo en tus entrenamientos?", state, session, offerCardio: name };
+    return { reply: `Dale, sumamos ${name.toLowerCase()}. ¿Cuántos kilómetros pensás hacer?`, state, session, cardioDistanceActivity: name };
+  }
+
+  if (draft.workflow === "confirm_routine_save") {
+    if (/^(si|sí|dale|de una|guardala|guardemos|quiero|obvio|ok)([.! ]|$)/.test(normalized)) {
+      if (!draft.items.length || !draft.key) return { reply: "No encontré ejercicios para guardar. Decime qué vas a hacer hoy y los armamos.", state: captureState({ ...draft, workflow: "today_capture", key: undefined }, "routine_group"), session };
+      const title = draft.key === "full" ? "Rutina de hoy" : GROUP_NAMES[draft.key];
+      const saved = await saveRoutine(draft.key, draft.items, [argDay(0)], title);
+      return { reply: `Listo, guardé ${saved.items.length} ejercicios como rutina de hoy y los asigné a este día.`, state: EMPTY_CHAT, session, routine: saved, routineToday: true };
+    }
+    if (/^(no|ahora no|no por ahora|no quiero)([.! ]|$)/.test(normalized)) return { reply: "Dale, queda armado para hoy. No lo guardé como rutina recurrente.", state: EMPTY_CHAT, session };
+    return { reply: "¿Querés que lo guarde como una rutina recurrente para este día?", state, session };
+  }
+
+  if (state.asking === "routine_group") {
+    const inferredGroup = group ?? (items[0] ? groupForExercise(items[0]) : null);
+    if (!inferredGroup) return { reply: "Dale. ¿Qué vas a hacer hoy?", state, session };
+    const nextDraft = { ...draft, key: inferredGroup } as GuidedRoutineDraft;
+    if (group && isGroupOnly(text, group)) return { reply: `Buenísimo, hoy vas a hacer ${groupPrompt(text, group)}. ¿Qué ejercicios vas a hacer?`, state: captureState(nextDraft, "routine_exercises"), session };
+    return continueGuidedRoutine(text, captureState(nextDraft, "routine_exercises"), session);
+  }
+
+  if (state.asking === "routine_exercises") {
+    if (group && isGroupOnly(text, group) && !saysDone) {
+      const nextKey = draft.key && draft.key !== group ? "full" : draft.key ?? group;
+      const nextDraft = { ...draft, key: nextKey } as GuidedRoutineDraft;
+      return { reply: `Dale, sumamos ${groupPrompt(text, group)}. ¿Qué ejercicios vas a hacer?`, state: captureState(nextDraft, "routine_exercises"), session };
+    }
+    if (saysDone) {
+      if (!draft.items.length) return { reply: "Todavía no anoté ejercicios. ¿Qué vas a hacer hoy?", state: captureState({ ...draft, key: undefined }, "routine_group"), session };
+      return { reply: "Dale, por hoy anoté lo que vas a hacer. ¿Querés que lo guarde como una rutina recurrente para este día?", state: { ...state, routineDraft: { ...draft, workflow: "confirm_routine_save" } }, session };
+    }
+    if (items.length) {
+      let updatedSession = session;
+      const combined = [...draft.items];
+      let key = draft.key;
+      const addedNames: string[] = [];
+      for (const item of items) {
+        if (!item.known) continue;
+        const itemGroup = groupForExercise(item);
+        if (itemGroup) key = key && key !== itemGroup ? "full" : key ?? itemGroup;
+        const result = await addExerciseToSession(updatedSession?.id ?? null, item.name, item.sets, item.reps, item.weightKg ?? undefined);
+        updatedSession = result.session;
+        addedNames.push(result.name);
+        const existingIndex = combined.findIndex((saved) => saved.name.toLowerCase() === result.name.toLowerCase());
+        if (existingIndex >= 0) combined[existingIndex] = { ...item, name: result.name };
+        else combined.push({ ...item, name: result.name });
+      }
+      if (!addedNames.length) return { reply: "No reconocí ese ejercicio. Decime el nombre como lo conocés y lo buscamos.", state, session };
+      const nextDraft = { ...draft, items: combined, key } as GuidedRoutineDraft;
+      return { reply: `Anoté ${addedNames.join(", ")} en la rutina de hoy; todavía no registré ninguna serie. ¿Vas a sumar otro ejercicio o grupo muscular, o terminaste por hoy?`, state: captureState(nextDraft, "routine_exercises"), session: updatedSession };
+    }
+    if (/\b(si|dale|otro|otra|tambien|ademas|uno mas|una mas)\b/.test(normalized)) return { reply: "Dale, ¿qué ejercicio o grupo muscular vas a sumar?", state, session };
+  }
+
+  return { reply: "¿Qué vas a hacer hoy? Podés decirme un grupo muscular, un ejercicio de gimnasio, una actividad de cardio o uno de calistenia.", state: captureState(draft, "routine_group"), session };
+}
+
+async function startGroupRoutine(text: string, currentSession: Session | null, state: ChatState): Promise<ChatResult | null> {
+  const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (isGuidedDraft(state)) return continueGuidedRoutine(text, state, currentSession);
+  if (!state.asking && /(ya tengo una rutina|tengo una rutina|tengo rutina|quiero cargar mi rutina|quiero contarte mi rutina)/.test(normalized)) {
+    const draft = { items: [], days: [argDay(0)], today: true, workflow: "today_capture" } as GuidedRoutineDraft;
+    return { reply: "Dale. ¿Qué vas a hacer hoy?", state: captureState(draft, "routine_group"), session: currentSession };
+  }
+  if (["routine_limitations", "routine_limitation_details", "session_choice"].includes(state.asking ?? "")) return null;
   if (/(\barm(a|ame|emos)\b.*\brutina\b|\bcre(a|ame)\b.*\brutina\b|\bprepar(a|ame)\b.*\brutina\b)/.test(normalized)) return null;
   if (/(\bhice\b|\bmeti\b|\bcomplete\b|\btermine\b|\bacabe\b)/.test(normalized)) return null;
   const hasStartIntent = /(\barranco\b|\barrancar\b|\barranque\b|\bempiezo\b|\bempezar\b|\bvoy con\b|\bmeto\b|\bhago\b|\btoca\b|\bahora\b|\bhoy\b|\bquiero\b|\bya\b|\bdale\b|\bdame\b)/.test(normalized);
-  const isGroupOnly = Boolean(detectGroup(text)) && normalized.length < 80;
-  if (!hasStartIntent && !isGroupOnly) return null;
-  // Si nombró un ejercicio puntual, conservar el flujo de ese ejercicio.
-  if (parseRoutine(text).length) return null;
   const key = detectGroup(text);
-  if (!key) return null;
-  const routine = await getRoutine(key);
-  if (currentSession?.exercises.length && detectGroup(currentSession.title) === key) {
-    const first = currentSession.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
-    return { reply: first ? `Dale, seguimos con ${first.exercise.name}: ${first.targetSets} series de ${first.targetReps}.` : `Ya completaste la rutina de ${routine.title} de hoy. ¿Querés sumar otro ejercicio?`, state: EMPTY_CHAT, session: currentSession };
+  const cardio = /\b(bici|bicicleta|correr|trote|running|cardio)\b/.test(normalized);
+  if (cardio) {
+    const prefs = await getPrefs();
+    const name = /\b(bici|bicicleta)\b/.test(normalized) ? "Bicicleta fija" : "Correr";
+    if (!prefs.profile.trainingModes?.includes("cardio")) return { reply: "Veo que querés hacer cardio. ¿Querés sumarlo a tu perfil para incluirlo en tus entrenamientos?", state: EMPTY_CHAT, session: currentSession, offerCardio: name };
+    return { reply: `Dale, sumamos ${name.toLowerCase()}. ¿Cuántos kilómetros pensás hacer?`, state: EMPTY_CHAT, session: currentSession, cardioDistanceActivity: name };
   }
-  // Sin una rutina propia confirmada, no cargamos una plantilla por sorpresa.
-  if (!routine.custom) return {
-    reply: `Dale, ${GROUP_NAMES[key]}. ¿Ya sabés qué ejercicio vas a hacer o querés que armemos una rutina?`,
-    state: { pending: null, asking: "session_choice", routineDraft: { items: [], days: [argDay(0)], today: true, key } }, session: currentSession,
-  };
-  const session = await routineToToday(key);
-  const first = session.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
-  const names = routine.items.map((item) => item.name).join(", ");
-  return { reply: `Dale, hoy tenés ${routine.title}: ${names}. Seguimos con ${first?.exercise.name ?? routine.items[0]?.name ?? "el primer ejercicio"}; todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session, routine, routineToday: true };
+  const groupOnly = isGroupOnly(text, key);
+  const items = explicitExerciseItems(text);
+  const saysPlan = hasStartIntent && items.length > 0;
+  if (!groupOnly && !saysPlan) return null;
+  const draft = { items: [], days: [argDay(0)], today: true, key: key ?? undefined, workflow: "today_capture" } as GuidedRoutineDraft;
+  if (groupOnly && key) return { reply: `Dale, hoy vas a hacer ${groupPrompt(text, key)}. ¿Qué ejercicios vas a hacer?`, state: captureState(draft, "routine_exercises"), session: currentSession };
+  return continueGuidedRoutine(text, captureState(draft, "routine_exercises"), currentSession);
 }
 
 function askRoutineLimitations(key: TemplateKey, days: DayKey[], today: boolean, session: Session | null): ChatResult {
@@ -265,15 +379,18 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
       const d = wordsToDigits(userText);
       const nums = (d.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
       const mk = d.match(/(\d+(?:\.\d+)?)\s*(?:kilos?|kgs?)/), mr = d.match(/(\d+)\s*(?:repeticiones|repes|reps?)/);
-      if (entry.missing.includes("reps") && (nums.length >= 2 || mr || wantsPlanned)) {
-        const reps = wantsPlanned && planned ? planned.targetReps : mr ? +mr[1] : mk ? nums.find((x) => x !== +mk[1]) ?? nums[1] : nums[1];
-        entry.reps = Math.round(reps); entry.missing = entry.missing.filter((x) => x !== "reps");
+      if (entry.missing.includes("reps")) {
+        if (mr) { entry.reps = Math.round(+mr[1]); entry.missing = entry.missing.filter((x) => x !== "reps"); }
+        else if (wantsPlanned && planned) { entry.reps = planned.targetReps; entry.missing = entry.missing.filter((x) => x !== "reps"); }
+        else if (nums.length >= 2 && !mk) { entry.reps = Math.round(nums[0]); entry.missing = entry.missing.filter((x) => x !== "reps"); }
       }
       if (mr && !mk && nums.length === 1) return finishEntry(entry, session);
       const w = wantsPlanned && planned ? planned.targetWeightKg : mk ? +mk[1] : mr ? nums.find((x) => x !== +mr[1]) ?? nums[0] : n ? +n[0] : null;
+      if (entry.missing.includes("reps") && w !== null) return unclearAnswer({ ...state, asking: "reps" }, "reps", session);
       if (w === null) return unclearAnswer(state, "weight", session);
       entry.weightKg = w; entry.missing = entry.missing.filter((x) => x !== "weight");
     } else {
+      if (/\b(?:kg|kilos?|kilogramos?)\b/.test(t)) return unclearAnswer(state, "reps", session);
       const r = wantsPlanned && planned ? planned.targetReps : n ? Math.round(+n[0]) : null;
       if (r === null) return unclearAnswer(state, "reps", session);
       entry.reps = r; entry.missing = entry.missing.filter((x) => x !== "reps");
@@ -333,6 +450,14 @@ export async function chatTurn(userText: string, state: ChatState, ctx: ChatCont
 }
 
 async function finishEntry(entry: VoiceEntry, session: Session): Promise<ChatResult> {
+  if (entry.reps !== null && (!Number.isFinite(entry.reps) || entry.reps < 1)) {
+    entry.reps = null;
+    if (!entry.missing.includes("reps")) entry.missing.push("reps");
+  }
+  if (entry.weightKg !== null && (!Number.isFinite(entry.weightKg) || entry.weightKg < 0)) {
+    entry.weightKg = null;
+    if (!entry.missing.includes("weight")) entry.missing.push("weight");
+  }
   const q = nextQuestion(entry);
   if (q) return { reply: q.text, state: { pending: entry, asking: q.asking, pendingRetries: 0 }, session };
   const r = await logVoiceEntry(entry);
@@ -344,6 +469,9 @@ async function finishEntry(entry: VoiceEntry, session: Session): Promise<ChatRes
 /** Respaldo sin LLM: rutinas y preguntas típicas. null = no es un pedido general. */
 async function generalReply(t: string, session: Session | null): Promise<ChatResult | null> {
   const say = (reply: string, s = session): ChatResult => ({ reply, state: EMPTY_CHAT, session: s });
+  if (/(despues|mas tarde|luego).*(volvemos|volver|retomar|retomamos|regresar)|(?:volvemos|volver|retomar|retomamos|regresar).*(despues|mas tarde|luego)/.test(t)) {
+    return say("Sí, cuando quieras retomarlo decime “volvamos a ese ejercicio” y lo agrego de nuevo al entrenamiento de hoy. Mientras tanto seguimos con el ejercicio alternativo.");
+  }
   if (/^(gracias|genial|dale|ok|joya|buenisimo|perfecto)\b/.test(t) && t.length < 25) return say("¡Vamos! Contame cuando hagas el próximo ejercicio.");
   if (/(dolor|me duele|lesion|mareo|mareado)/.test(t)) return say("Pará ahí. No fuerces ese movimiento; si el dolor es fuerte o sigue, consultá a un profesional. Si querés, armamos otra cosa para hoy.");
   if (/(cuantos dias|cuantas veces)/.test(t)) return say("Si recién arrancás, 3 días por semana rinden muchísimo: un día entrenás, otro descansás. Cuando te sientas cómodo, pasamos a 4.");
@@ -391,6 +519,18 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
   const lastText = messages[messages.length - 1]?.text ?? "";
   const startGroup = await startGroupRoutine(lastText, ctx.session, state);
   if (startGroup) return startGroup;
+  const normalizedLast = lastText.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (!state.asking && /(despues|mas tarde|luego).*(volvemos|volver|retomar|retomamos|regresar)|(?:volvemos|volver|retomar|retomamos|regresar).*(despues|mas tarde|luego)/.test(normalizedLast)) {
+    const named = explicitExerciseItems(lastText)[0]?.name;
+    return { reply: `Sí${named ? `, después podemos volver a ${named}` : ", si se libera la máquina"}. Cuando quieras retomarlo, decime “volvamos a ${named ?? "ese ejercicio"}” y lo agrego de nuevo al entrenamiento de hoy.`, state: EMPTY_CHAT, session: ctx.session };
+  }
+  if (!state.asking && /\b(volvamos|retomemos|retoma|volvamos a|quiero volver a|agregame de nuevo)\b/.test(normalizedLast)) {
+    const item = explicitExerciseItems(lastText)[0];
+    if (item?.known) {
+      const added = await addExerciseToSession(ctx.session?.id ?? null, item.name, item.sets, item.reps, item.weightKg ?? undefined);
+      return { reply: `Listo, volví a sumar ${added.name} al final de la sesión de hoy.`, state: EMPTY_CHAT, session: added.session };
+    }
+  }
   // Los turnos que completan una pregunta pendiente usan el estado local exacto;
   // así el modelo no reinicia el flujo ni vuelve a preguntar desde cero.
   if (state.asking) return chatTurn(lastText, state, ctx);

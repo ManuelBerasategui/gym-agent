@@ -14,7 +14,9 @@
 .on{background:#c8372d;color:#fff}.wrap button:disabled{opacity:.5}.wrap button:focus-visible,.wrap input:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .wrap { background:#f0f3f8; color:#1c2630; }
 .scroll { padding:18px 17px; }
-.head { padding:20px 18px 5px; font-size:30px; letter-spacing:-1px; }
+.head { padding:8px 17px 2px; font-size:18px; line-height:1.2; letter-spacing:-.35px; }
+.floating .head,.floating .progress { display:none; }
+.floating .scroll { padding:12px 14px; }
 .hello { padding:17px 10px 23px; }.hello h2 { font-size:26px; letter-spacing:-.6px; }.hello p { color:#7f8b97; }
 .cta,.round { background:#26c876; color:#fff; box-shadow:0 7px 15px #19b96826; }.cta { border-radius:18px; }
 .label { color:#82909b; font-size:12px; font-weight:650; }
@@ -29,6 +31,11 @@
 .buildOption { background:#e6f7ed; }.buildOption>span strong { color:#176b45; }
 .viewRoutine { display:flex; flex:none; align-items:center; justify-content:space-between; width:100%; min-height:48px; margin:12px 0 4px; padding:0 16px; border:1px solid #cbe9d8; border-radius:15px; background:#fff; color:#176b45; font-size:15px; font-weight:750; cursor:pointer; }
 .viewRoutine b { font-size:20px; }
+.actionCard { margin:4px 0 12px; padding:14px; border:1px solid #cbe9d8; border-radius:16px; background:#fff; color:#26343e; }
+.actionCard strong { display:block; margin-bottom:10px; font-size:14px; }
+.actionCard div { display:flex; gap:8px; }
+.actionCard button { min-height:40px; padding:0 14px; border:1px solid #b8e5cc; border-radius:12px; background:#e6f7ed; color:#176b45; font:inherit; font-weight:700; cursor:pointer; }
+.actionCard button+button { background:#fff; border-color:#e0e7eb; color:#52616b; }
 /* Mantener apretado para grabar */
 .hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .15s}
 .hold.on{transform:scale(1.18);box-shadow:0 0 0 8px #c8372d26}

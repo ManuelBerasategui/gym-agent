@@ -548,7 +548,7 @@ body:has(.phone-app) { background: #e8edf4; }
 .mode-choice.selected .mode-icon { background:#e45d35; color:#fff; }
 .training-coach-launcher { position:fixed; z-index:30; right:max(20px,calc((100vw - 390px)/2)); bottom:24px; width:54px; height:54px; display:grid; place-items:center; border:0; border-radius:50%; background:#e45d35; color:#fff; box-shadow:0 8px 22px #15191535; font-size:32px; line-height:1; }
 .training-coach-launcher svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.training-coach-panel { position:fixed; z-index:29; inset:auto max(12px,calc((100vw - 406px)/2)) 88px; height:min(72svh,590px); display:flex; flex-direction:column; overflow:hidden; border:1px solid #dfe5e5; border-radius:18px; background:#f0f3f8; box-shadow:0 18px 52px #16221c38; }
+.training-coach-panel { position:fixed; z-index:29; top:max(10px,env(safe-area-inset-top)); left:50%; right:auto; bottom:calc(82px + env(safe-area-inset-bottom)); width:min(640px,calc(100vw - 28px)); height:auto; display:flex; flex-direction:column; overflow:hidden; transform:translateX(-50%); border:1px solid #dfe5e5; border-radius:18px; background:#f0f3f8; box-shadow:0 18px 52px #16221c38; }
 .training-coach-panel>header { height:47px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 16px; border-bottom:1px solid #dfe5e5; color:#1c2630; font-size:13px; }
 .training-coach-panel>header button { border:0; background:transparent; color:#59666a; font-size:23px; }
 .training-coach-panel>.coach-screen { min-height:0; flex:1; }
@@ -559,4 +559,4 @@ body:has(.phone-app) { background: #e8edf4; }
 .warmup-toggle.active { border-color:#e45d35; background:#fff0eb; color:#a64427; font-weight:700; }
 .entry-card.bodyweight-entry .entry-field { flex:1; }
 .rest-notification { margin-top:8px; padding:5px 0; border:0; background:transparent; color:#d6d8d1; font-size:9px; text-decoration:underline; }
-@media (min-width:760px) { .training-coach-launcher { right:calc((100vw - 390px)/2 - 30px); }.training-coach-panel { right:calc((100vw - 406px)/2 - 18px); } }
+@media (min-width:760px) { .training-coach-launcher { right:calc((100vw - 390px)/2 - 30px); } }
