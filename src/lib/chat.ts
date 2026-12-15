@@ -146,7 +146,7 @@ async function continueGuidedRoutine(text: string, state: ChatState, session: Se
     }
     if (saysDone) {
       if (!draft.items.length) return { reply: "Todavía no anoté ejercicios. ¿Qué vas a hacer hoy?", state: captureState({ ...draft, key: undefined }, "routine_group"), session };
-      return { reply: "Dale, por hoy anoté lo que vas a hacer. ¿Querés que lo guarde como una rutina recurrente para este día?", state: { ...state, routineDraft: { ...draft, workflow: "confirm_routine_save" } }, session };
+      return { reply: "Dale, por hoy anoté lo que vas a hacer. ¿Querés que lo guarde como una rutina recurrente para este día?", state: { ...state, routineDraft: { ...draft, workflow: "confirm_routine_save" } as ChatState["routineDraft"] }, session };
     }
     if (items.length) {
       let updatedSession = session;
