@@ -84,7 +84,11 @@ export function replacementFor(incoming: Exercise, exercises: SessionExercise[],
 export function currentSessionExercise(session: Session | null): SessionExercise | null {
   if (!session) return null;
   return [...session.exercises].sort((a, b) => a.position - b.position)
-    .find((e) => e.targetSets === 0 || e.sets.length < e.targetSets) ?? null;
+    .find((e) => !e.stoppedEarly && (e.targetSets === 0 || e.sets.length < e.targetSets)) ?? null;
+}
+
+export function hasPerformedCount(digits: string): boolean {
+  return /\b\d+\s*series?\b|\b\d+\s*(?:x|por)\s*\d+\b/i.test(digits);
 }
 
 /** Diferencia las series hechas de las que quiere hacer. */

@@ -29,6 +29,7 @@ export type SetLog = {
   feel: Feel | null;
   createdAt: string; // ISO
   isWarmup: boolean;
+  isEstimated?: boolean;
 };
 
 /** Un ejercicio dentro de la sesión de hoy (el "objetivo" + lo ya hecho). */
@@ -38,6 +39,7 @@ export type SessionExercise = {
   position: number;
   exercise: Exercise;
   targetSets: number; // 0 = todavía no se indicó el objetivo de series
+  stoppedEarly?: boolean;
   targetReps: number;
   targetWeightKg: number; // peso sugerido para la próxima serie
   restSeconds: number;
@@ -178,6 +180,7 @@ export type VoiceEntry = {
   exerciseName: string | null; // ejercicio reconocido
   sessionExerciseId: string | null;
   sets: number;
+  repsPerSet?: number[];
   reps: number | null;
   weightKg: number | null;
   /** Lo que falta para poder guardar (la UI puede preguntar). */
@@ -250,7 +253,8 @@ export type ChatMessage = { role: "user" | "agent"; text: string };
 export type ChatState = {
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | "target_sets" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  switchDraft?: { text: string; fromExerciseId: string };
   pendingAction?: "performed" | "starting" | "recorded";
   resetRoutineKey?: TemplateKey;
   /** Rutina dictada que espera saber de qué grupo es. */

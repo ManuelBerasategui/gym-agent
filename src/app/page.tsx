@@ -165,8 +165,8 @@ export default function Home() {
   const activeExercise = currentSessionExercise(session);
   const noExternalLoad = Boolean(activeExercise && (activeExercise.exercise.modality === "calisthenics" || activeExercise.exercise.modality === "cardio"));
   const completedSets = exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
-  const totalSets = exercises.reduce((total, exercise) => total + exercise.targetSets, 0);
-  const completedExercises = exercises.filter((exercise) => exercise.sets.length >= exercise.targetSets).length;
+  const totalSets = exercises.reduce((total, exercise) => total + (exercise.stoppedEarly ? exercise.sets.length : exercise.targetSets), 0);
+  const completedExercises = exercises.filter((exercise) => exercise.stoppedEarly || (exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets)).length;
   const setNumber = (activeExercise?.sets.length ?? 0) + 1;
   const visible = boot?.prefs.visible;
   const canShowVoice = Boolean(visible?.voice && voiceSupported && session && activeExercise);
@@ -258,7 +258,7 @@ export default function Home() {
       setCoachMessage(isWarmup ? "Entrada en calor anotada. No cuenta como serie de trabajo." : result.decision.message);
       setFeedbackOpen(false);
       if (isWarmup) { setWarmupMode(false); return; }
-      const allDone = result.session.exercises.every((exercise) => exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets);
+      const allDone = result.session.exercises.every((exercise) => exercise.stoppedEarly || (exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets));
       if (allDone) {
         finishLocally(await finishSession(result.session.id));
       } else {
@@ -403,7 +403,7 @@ export default function Home() {
     try {
       const result = await logVoiceEntry(voiceEntry, feel);
       setSession(result.session); setCoachMessage(result.message); setVoiceFlow("closed");
-      const allDone = result.session.exercises.every((exercise) => exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets);
+      const allDone = result.session.exercises.every((exercise) => exercise.stoppedEarly || (exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets));
       if (allDone) finishLocally(await finishSession(result.session.id));
     } catch (cause) { setVoiceError(errorText(cause)); }
     finally { setSaving(false); }

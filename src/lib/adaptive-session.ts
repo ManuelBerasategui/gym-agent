@@ -4,17 +4,21 @@ import { matchCatalog, replacementFor } from "@/lib/adaptive";
 import type { Exercise, RoutineItem, Session, SessionExercise, TemplateKey } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export async function resolvePerformed(text: string, session: Session | null, preferred?: TemplateKey | null): Promise<{ session: Session; exercise: SessionExercise; planned: boolean } | null> {
-  const uid = await ensureAuth();
-  const [{ data: catalog, error: catalogError }, { data: routines, error: routineError }] = await Promise.all([
-    supabase.from("exercises").select("*"),
-    supabase.from("user_routines").select("key,items").eq("user_id", uid),
-  ]);
-  if (catalogError || routineError) throw new Error(catalogError?.message ?? routineError?.message);
+export async function findReportedExercise(text: string): Promise<Exercise | null> {
+  const { data: catalog, error } = await supabase.from("exercises").select("*");
+  if (error) throw new Error(error.message);
   const exercises: Exercise[] = (catalog ?? []).map((r: any) => ({ id: r.id, name: r.name, muscleGroup: r.muscle_group,
     swapGroup: r.swap_group, defaultSets: r.default_sets, defaultReps: r.default_reps, defaultWeightKg: Number(r.default_weight_kg),
     restSeconds: r.rest_seconds, aliases: r.aliases ?? [], modality: r.modality, equipment: r.equipment }));
-  const incoming = matchCatalog(text, exercises);
+  return matchCatalog(text, exercises);
+}
+
+export async function resolvePerformed(text: string, session: Session | null, preferred?: TemplateKey | null): Promise<{ session: Session; exercise: SessionExercise; planned: boolean } | null> {
+  const uid = await ensureAuth();
+  const [incoming, { data: routines, error: routineError }] = await Promise.all([
+    findReportedExercise(text), supabase.from("user_routines").select("key,items").eq("user_id", uid),
+  ]);
+  if (routineError) throw new Error(routineError.message);
   if (!incoming) return null;
   const ordered = [...(routines ?? [])].sort((a, b) => Number(b.key === preferred) - Number(a.key === preferred));
   const matches = ordered.flatMap((r) => (r.items as RoutineItem[]).filter((i) => i.exerciseId === incoming.id));
@@ -29,7 +33,7 @@ export async function resolvePerformed(text: string, session: Session | null, pr
   const existing = session!.exercises.find((e) => e.exercise.id === incoming.id);
   const planned = Boolean(target || (existing && existing.sets.length > 0 && existing.targetSets > 0));
   const targetSets = target?.sets ?? (planned ? existing!.targetSets : 0);
-  const values = { exercise_id: incoming.id, target_sets: targetSets, target_reps: target?.reps ?? existing?.targetReps ?? incoming.defaultReps,
+  const values = { exercise_id: incoming.id, target_sets: targetSets, stopped_early: false, target_reps: target?.reps ?? existing?.targetReps ?? incoming.defaultReps,
     target_weight_kg: target?.weightKg ?? existing?.targetWeightKg ?? 0, rest_seconds: incoming.restSeconds };
   let id: string;
   if (existing) {
@@ -68,16 +72,32 @@ export async function resolvePerformed(text: string, session: Session | null, pr
   return { session: updated, exercise: updated.exercises.find((e) => e.id === id)!, planned };
 }
 
-export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number): Promise<Session> {
+export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean } = {}): Promise<Session> {
   const uid = await ensureAuth();
   const base = exercise.sets.length;
   const { error } = await supabase.from("sets").insert(Array.from({ length: sets }, (_, i) => ({
-    user_id: uid, session_exercise_id: exercise.id, set_number: base + i + 1, reps,
+    user_id: uid, session_exercise_id: exercise.id, set_number: base + i + 1, reps: options.repsPerSet?.[i] ?? reps,
+    is_estimated: options.estimated ?? false,
     weight_kg: exercise.exercise.modality === "calisthenics" || exercise.exercise.modality === "cardio" ? 0 : weightKg,
   })));
   if (error) throw new Error(error.message);
   const { error: updateError } = await supabase.from("session_exercises").update({ target_weight_kg: weightKg, target_reps: reps }).eq("id", exercise.id);
   if (updateError) throw new Error(updateError.message);
+  return loadSession(session.id);
+}
+
+/** Confirma el cambio de ejercicio y mantiene el objetivo original para la próxima sesión. */
+export async function finishForSwitch(session: Session, id: string, completed: boolean): Promise<Session> {
+  const exercise = session.exercises.find((e) => e.id === id);
+  if (!exercise) throw new Error("No encontré el ejercicio anterior.");
+  const last = exercise.sets.at(-1);
+  if (completed && last && exercise.targetSets > exercise.sets.length) {
+    return recordPerformed(session, exercise, exercise.targetSets - exercise.sets.length, last.reps, last.weightKg, { estimated: true });
+  }
+  const { error } = await supabase.from("session_exercises").update({
+    stopped_early: !completed, ...(completed && !exercise.targetSets ? { target_sets: exercise.sets.length } : {}),
+  }).eq("id", id);
+  if (error) throw new Error(error.message);
   return loadSession(session.id);
 }
 

@@ -228,6 +228,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           {ideas.map((q) => <button key={q} className={css.ask} onClick={() => send(q)}>{q}<span aria-hidden>→</span></button>)}
         </>}
         {messages.map((m, i) => <div key={i} className={`${css.msg} ${m.role === "user" ? css.user : css.agent}`}>{m.text}</div>)}
+        {state.asking === "switch_confirm" && <div className={css.chips} aria-label="Confirmar ejercicio anterior">
+          <button disabled={busy} onClick={() => void send("Sí")}>Sí, terminé</button>
+          <button disabled={busy} onClick={() => void send("No")}>No, dejé series pendientes</button>
+        </div>}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
         {session && (onViewRoutine || onStartTraining) && <button className={css.viewRoutine} onClick={onViewRoutine ?? onStartTraining}>
           <span>{onViewRoutine ? "Ver rutina" : session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}</span><b aria-hidden="true">→</b>
