@@ -21,10 +21,11 @@ type Props = {
   conversationScope?: string;
   initialMessage?: { id: number; text: string };
   onInitialMessageConsumed?: () => void;
+  onClose?: () => void;
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onStartTraining, onViewRoutine, onFinished, onRestTimer, conversationScope, initialMessage, onInitialMessageConsumed }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onViewRoutine, onFinished, onRestTimer, conversationScope, initialMessage, onInitialMessageConsumed, onClose }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
@@ -36,11 +37,11 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const stop = useRef<(() => void) | null>(null);
   const hold = useRef<{ stop: (cancel?: boolean) => void; at: number } | null>(null);
   const [holdHint, setHoldHint] = useState("");
-  const end = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const storeKey = useRef<string | null>(null);
   const initialContext = useRef({ date: boot.brief.date, sessionId: session?.id ?? null });
-  useEffect(() => { if (messages.length) end.current?.scrollIntoView({ block: "end" }); }, [messages, busy]);
+  useEffect(() => { if (messages.length && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [messages, busy, state.asking]);
   useEffect(() => () => stop.current?.(), []);
 
   useEffect(() => {
@@ -203,10 +204,13 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     : [];
 
   return (
-    <div className={css.wrap}>
-      <h1 className={css.head}>Tu coach</h1>
-      {current && onStartTraining && !onViewRoutine && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets || "?"} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
-      <div className={css.scroll} aria-live="polite">
+    <div className={`${css.wrap} ${onClose ? css.embedded : ""}`}>
+      {onClose ? <header className={css.embeddedHeader}>
+        <div><h2>Tu coach</h2>{current && <p>{current.exercise.name} · {current.sets.length}/{current.targetSets || "?"} series</p>}</div>
+        <button type="button" onClick={onClose} aria-label="Cerrar coach">×</button>
+      </header> : <h1 className={css.head}>Tu coach</h1>}
+      {!onClose && current && onStartTraining && !onViewRoutine && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets || "?"} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
+      <div ref={scroll} className={css.scroll} aria-live="polite">
         {resetNotice && <p className={css.restoreNote} role="status">Chat reiniciado. Tus rutinas y registros siguen guardados.</p>}
         {!chatReady && <p className={css.restoreNote}>Recuperando lo último que hablaste…</p>}
         {messages.length === 0 && chatReady && !session && <>
@@ -233,12 +237,11 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("No")}>No, dejé series pendientes</button>
         </div>}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
-        {session && (onViewRoutine || onStartTraining) && <button className={css.viewRoutine} onClick={onViewRoutine ?? onStartTraining}>
+        {!onClose && session && (onViewRoutine || onStartTraining) && <button className={css.viewRoutine} onClick={onViewRoutine ?? onStartTraining}>
           <span>{onViewRoutine ? "Ver rutina" : session.exercises.some((exercise) => exercise.sets.length) ? "Seguir entrenamiento" : "Empezar entrenamiento"}</span><b aria-hidden="true">→</b>
         </button>}
-        <div ref={end} />
       </div>
-      {messages.length > 0 && session && <div className={css.chips}>
+      {!onClose && messages.length > 0 && session && <div className={css.chips}>
         {["Máquina ocupada", "¿Cuánto peso uso?", "Deshacer", "Terminé"].map((q) => <button key={q} disabled={busy} onClick={() => send(q)}>{q}</button>)}
       </div>}
       {(listening || holdHint) && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Grabando… soltá para enviar" : holdHint}</p>}

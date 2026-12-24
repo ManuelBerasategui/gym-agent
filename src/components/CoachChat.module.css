@@ -34,3 +34,18 @@
 .hold.on{transform:scale(1.18);box-shadow:0 0 0 8px #c8372d26}
 .holdHint{margin:0 4px 6px;font-size:12px;color:#87939f;text-align:center}
 .holdLive{color:#c8372d;font-weight:800}
+
+.embedded { min-width:0; overflow:hidden; }
+.embeddedHeader { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px; border-bottom:1px solid #dce4e9; background:#fff; }
+.embeddedHeader div { min-width:0; }
+.embeddedHeader h2 { margin:0; font-size:17px; line-height:1.3; font-weight:750; }
+.embeddedHeader p { margin:2px 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#647381; }
+.embeddedHeader button { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:#edf2f5; color:#35434d; font-size:23px; cursor:pointer; }
+.embedded .scroll { flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px 12px; }
+.embedded .msg { max-width:92%; line-height:1.45; overflow-wrap:anywhere; white-space:pre-wrap; }
+.embedded .scroll .chips { flex-wrap:wrap; overflow:visible; padding:8px 0; }
+.embedded .scroll .chips button { min-height:44px; white-space:normal; text-align:left; }
+.embedded .bar { flex:none; padding:8px 12px max(10px, env(safe-area-inset-bottom)); border-top:1px solid #dce4e9; background:#fff; }
+.embedded .bar input { height:46px; }
+.embedded .round { width:46px; height:46px; }
+.embedded .holdHint { flex:none; }
