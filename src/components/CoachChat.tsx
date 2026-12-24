@@ -27,6 +27,8 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const [chatReady, setChatReady] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState(false);
+  const turnVersion = useRef(0);
   const [listening, setListening] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -79,7 +81,25 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
 
   async function send(raw: string) {
     const value = raw.trim();
-    if (!value || busy || !chatReady) return;
+    if (!value || !chatReady) return;
+    if (value.toLowerCase() === "/reset") {
+      turnVersion.current += 1;
+      hold.current?.stop(true);
+      hold.current = null;
+      stop.current?.();
+      setListening(false);
+      setHoldHint("");
+      setMessages([]);
+      setState(EMPTY_CHAT);
+      setText("");
+      setBusy(false);
+      setResetNotice(true);
+      persistConversation([], EMPTY_CHAT, session?.id ?? null);
+      return;
+    }
+    if (busy) return;
+    const version = ++turnVersion.current;
+    setResetNotice(false);
     const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     if (onRestTimer && /(descanso|timer|temporizador|reloj)/.test(normalized)) {
       const timed = wordsToDigits(normalized.replace(/(\d+|[a-z]+)\s+minutos?\s+y\s+medio\b/, "$1 y medio minutos"));
@@ -98,16 +118,18 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     persistConversation(next, state, session?.id ?? null);
     try {
       const r = await sendToCoach(next, state, { session, brief, currentExerciseId: current?.id });
+      if (version !== turnVersion.current) return;
       setState(r.state); onSession(r.finished ? null : r.session);
       const completed = [...next, { role: "agent" as const, text: r.reply }];
       setMessages(completed);
       persistConversation(completed, r.state, r.session?.id ?? null);
       if (r.finished) onFinished?.();
     } catch {
+      if (version !== turnVersion.current) return;
       const failed = [...next, { role: "agent" as const, text: "No pude conectarme. Revisá tu conexión y probá de nuevo." }];
       setMessages(failed);
       persistConversation(failed, state, session?.id ?? null);
-    } finally { setBusy(false); }
+    } finally { if (version === turnVersion.current) setBusy(false); }
   }
 
   function persistConversation(nextMessages: ChatMessage[], nextState: ChatState, sessionId: string | null) {
@@ -121,7 +143,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     if (listening) { stop.current?.(); return; }
     if (!speechSupported()) { setMessages((m) => [...m, { role: "agent", text: "Este navegador no permite dictar. Escribime o probá con Chrome." }]); return; }
     setListening(true);
-    stop.current = listen((t) => void send(mode === "routine" ? `Tengo una rutina para hoy. Quiero que la cargues: ${t}` : t), () => setListening(false));
+    const voiceVersion = turnVersion.current;
+    stop.current = listen((t) => {
+      if (voiceVersion === turnVersion.current) void send(mode === "routine" ? `Tengo una rutina para hoy. Quiero que la cargues: ${t}` : t);
+    }, () => setListening(false));
   }
 
   // Botón del micrófono: mantener apretado graba, soltar envía. Deslizar afuera cancela.
@@ -164,6 +189,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       <h1 className={css.head}>Tu coach</h1>
       {current && onStartTraining && !onViewRoutine && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
       <div className={css.scroll} aria-live="polite">
+        {resetNotice && <p className={css.restoreNote} role="status">Chat reiniciado. Tus rutinas y registros siguen guardados.</p>}
         {!chatReady && <p className={css.restoreNote}>Recuperando lo último que hablaste…</p>}
         {messages.length === 0 && chatReady && !session && <>
           <div className={css.hello}>
@@ -197,7 +223,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       <form className={css.bar} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
         <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
         {text.trim() || boot.prefs.visible.voice === false
-          ? <button className={css.round} disabled={!chatReady || busy || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+          ? <button className={css.round} disabled={!chatReady || (busy && text.trim().toLowerCase() !== "/reset") || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
           : <button type="button" className={`${css.round} ${css.hold} ${listening ? css.on : ""}`} disabled={!chatReady || busy}
               onPointerDown={holdStart} onPointerUp={() => holdEnd(false)} onPointerCancel={() => holdEnd(true)}
               onPointerLeave={(e) => { if (e.buttons) holdEnd(true); }} onContextMenu={(e) => e.preventDefault()}
