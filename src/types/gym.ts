@@ -37,7 +37,7 @@ export type SessionExercise = {
   sessionId: string;
   position: number;
   exercise: Exercise;
-  targetSets: number;
+  targetSets: number; // 0 = todavía no se indicó el objetivo de series
   targetReps: number;
   targetWeightKg: number; // peso sugerido para la próxima serie
   restSeconds: number;
@@ -250,7 +250,9 @@ export type ChatMessage = { role: "user" | "agent"; text: string };
 export type ChatState = {
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "exercise" | "weight" | "reps" | "target_sets" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  pendingAction?: "performed" | "starting" | "recorded";
+  resetRoutineKey?: TemplateKey;
   /** Rutina dictada que espera saber de qué grupo es. */
   routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey; limitationDetails?: boolean } | null;
 };

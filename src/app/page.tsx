@@ -1,6 +1,7 @@
 "use client";
 
 import { supabase } from "@/lib/supabase";
+import { currentSessionExercise } from "@/lib/adaptive";
 import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
 import AccountAccess from "@/components/AccountAccess";
@@ -97,6 +98,7 @@ export default function Home() {
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restStarted, setRestStarted] = useState(false);
   const [trainingCoachOpen, setTrainingCoachOpen] = useState(false);
+  const [coachVoiceMessage, setCoachVoiceMessage] = useState<{ id: number; text: string } | undefined>();
   const [warmupMode, setWarmupMode] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const [prefsSaving, setPrefsSaving] = useState(false);
@@ -160,7 +162,7 @@ export default function Home() {
 
   const exercises = session?.exercises ?? EMPTY_EXERCISES;
   const sessionId = session?.id;
-  const activeExercise = exercises.find((exercise) => exercise.sets.length < exercise.targetSets) ?? null;
+  const activeExercise = currentSessionExercise(session);
   const noExternalLoad = Boolean(activeExercise && (activeExercise.exercise.modality === "calisthenics" || activeExercise.exercise.modality === "cardio"));
   const completedSets = exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
   const totalSets = exercises.reduce((total, exercise) => total + exercise.targetSets, 0);
@@ -256,7 +258,7 @@ export default function Home() {
       setCoachMessage(isWarmup ? "Entrada en calor anotada. No cuenta como serie de trabajo." : result.decision.message);
       setFeedbackOpen(false);
       if (isWarmup) { setWarmupMode(false); return; }
-      const allDone = result.session.exercises.every((exercise) => exercise.sets.length >= exercise.targetSets);
+      const allDone = result.session.exercises.every((exercise) => exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets);
       if (allDone) {
         finishLocally(await finishSession(result.session.id));
       } else {
@@ -350,6 +352,12 @@ export default function Home() {
     if (!session || !activeExercise) return;
     setVoiceText(""); setVoiceEntry(null); setVoiceError(""); setVoiceAnswer(""); setVoiceFlow("listening");
     stopListening.current = listenHold((text) => {
+      if (boot?.prefs.visible.coach !== false && /\b(hice|termine|complete|acabe|meti|levante|estoy haciendo|arranco con|empiezo con)\b/.test(text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) {
+        setVoiceFlow("closed");
+        setCoachVoiceMessage({ id: Date.now(), text });
+        setTrainingCoachOpen(true);
+        return;
+      }
       setVoiceText(text);
       const intent = interpretVoice(text, session, activeExercise.id);
       if (intent.type === "log") {
@@ -395,7 +403,7 @@ export default function Home() {
     try {
       const result = await logVoiceEntry(voiceEntry, feel);
       setSession(result.session); setCoachMessage(result.message); setVoiceFlow("closed");
-      const allDone = result.session.exercises.every((exercise) => exercise.sets.length >= exercise.targetSets);
+      const allDone = result.session.exercises.every((exercise) => exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets);
       if (allDone) finishLocally(await finishSession(result.session.id));
     } catch (cause) { setVoiceError(errorText(cause)); }
     finally { setSaving(false); }
@@ -510,7 +518,7 @@ export default function Home() {
     <header className="app-header"><button className="header-back" onClick={() => navigate("today")} aria-label="Volver a hoy">‹</button><div className="header-title"><span className="wordmark">GYM<span>AGENT</span></span><small>{session.title}</small></div><span className="session-progress-count">{completedSets}/{totalSets}</span></header>
     <div className="session-progress-line"><span style={{ width: `${totalSets ? (completedSets / totalSets) * 100 : 0}%` }} /></div>
       <section className="exercise-screen"><div className="current-step"><p className="section-kicker">EJERCICIO {String(completedExercises + 1).padStart(2, "0")} DE {String(exercises.length).padStart(2, "0")}</p><button className="machine-button" onClick={() => void handleSwap()} disabled={swapping || saving}>{swapping ? "Buscando…" : "Máquina ocupada"}</button></div><p className="muscle-label">{activeExercise.exercise.muscleGroup}{equipmentName(activeExercise.exercise.equipment) ? ` · ${equipmentName(activeExercise.exercise.equipment)}` : ""}</p><h1 className="current-exercise-name">{activeExercise.exercise.name}</h1><p className="previous-record">{activeExercise.previous ? activeExercise.exercise.modality === "cardio" ? `La última vez: ${activeExercise.previous.reps} min` : noExternalLoad ? `La última vez: ${activeExercise.previous.reps} repeticiones` : `La última: ${weightLabel(activeExercise.previous.weightKg)} × ${activeExercise.previous.reps}` : "Primera vez con este ejercicio"}</p>
-      <div className="set-progress-row"><span>{activeExercise.exercise.modality === "cardio" ? "Actividad" : "Serie"} <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
+      <div className="set-progress-row"><span>{activeExercise.exercise.modality === "cardio" ? "Actividad" : "Serie"} <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets || "?"}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets || activeExercise.sets.length + 1 }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
       <div className={`entry-card ${noExternalLoad ? "bodyweight-entry" : ""}`}>{!noExternalLoad && <><label className="entry-field"><span>PESO <small>kg</small></span><div className="number-control"><button aria-label="Bajar peso" onClick={() => updateEntryDraft("weightKg", String(Math.max(0, Number(weightKg.replace(",", ".")) - 2.5)).replace(".", ","))}>−</button><input inputMode="decimal" aria-label="Peso en kilogramos" value={weightKg} onChange={(event) => updateEntryDraft("weightKg", event.target.value)} /><button aria-label="Subir peso" onClick={() => updateEntryDraft("weightKg", String(Number(weightKg.replace(",", ".")) + 2.5).replace(".", ","))}>+</button></div></label><span className="entry-divider" /></>}<label className="entry-field reps-field"><span>{activeExercise.exercise.modality === "cardio" ? "DURACIÓN (MIN)" : "REPETICIONES"}</span><div className="number-control"><button aria-label={activeExercise.exercise.modality === "cardio" ? "Restar un minuto" : "Bajar repeticiones"} onClick={() => updateEntryDraft("reps", String(Math.max(1, Number(reps) - 1)))}>−</button><input inputMode="numeric" aria-label={activeExercise.exercise.modality === "cardio" ? "Duración en minutos" : "Repeticiones"} value={reps} onChange={(event) => updateEntryDraft("reps", event.target.value)} /><button aria-label={activeExercise.exercise.modality === "cardio" ? "Sumar un minuto" : "Subir repeticiones"} onClick={() => updateEntryDraft("reps", String(Number(reps) + 1))}>+</button></div></label></div>
       {visible?.coachTips && coachMessage && <div className="coach-line" role="status"><span>↗</span><p>{coachMessage}</p></div>}{error && <p className="inline-error" role="alert">{error}</p>}
       {activeExercise.exercise.modality !== "cardio" && <button className={`warmup-toggle ${warmupMode ? "active" : ""}`} onClick={() => setWarmupMode((warmup) => !warmup)} disabled={saving}>{warmupMode ? "Entrada en calor activada" : "Esto es una entrada en calor"}</button>}
@@ -520,7 +528,7 @@ export default function Home() {
     {visible?.timer && <section className={`rest-card ${timerRunning ? "resting" : ""}`} aria-label="Descanso"><div className="rest-card-heading"><span>DESCANSO</span><span>{timerRunning ? "RECUPERÁ" : restStarted ? restLeft > 0 ? "EN PAUSA" : "TERMINADO" : "ENTRE SERIES"}</span></div><div className="rest-time">{formatTime(restStarted ? restLeft : activeExercise.restSeconds)}</div><div className="rest-actions">{restStarted ? restLeft > 0 ? <><button onClick={() => persistRest(restLeft, !timerRunning)}>{timerRunning ? "Pausar" : "Reanudar"}</button><button onClick={() => { setRestLeft(0); setRestStarted(false); setTimerRunning(false); setRestEndsAt(null); if (session) window.localStorage.removeItem(`gym-agent-rest-${session.id}`); }}>Saltear</button></> : <span>Cuando estés, seguí con la próxima serie.</span> : <button onClick={() => persistRest(activeExercise.restSeconds, true)}>Empezar descanso</button>}</div><button className="rest-notification" onClick={() => { if (typeof Notification === "undefined") { setError("Este navegador no permite avisos de descanso."); return; } void Notification.requestPermission().then((permission) => { if (permission === "denied") setError("Los avisos están bloqueados en la configuración del navegador."); }); }}>Activar aviso al terminar</button></section>}
     <details className="remaining-exercises"><summary>Ver rutina completa <span>{completedSets}/{totalSets}</span></summary><div>{exercises.map((exercise, index) => <div className={`compact-exercise ${exercise.id === activeExercise.id ? "current" : ""}`} key={exercise.id}><span>{exercise.sets.length >= exercise.targetSets ? "✓" : String(index + 1).padStart(2, "0")}</span><strong>{exercise.exercise.name}</strong><small>{exercise.sets.length}/{exercise.targetSets}</small></div>)}</div></details>
     {voiceFlow !== "closed" && <VoiceDialog flow={voiceFlow} text={voiceText} entry={voiceEntry} answer={voiceAnswer} error={voiceError} saving={saving} setAnswer={setVoiceAnswer} onAnswer={answerVoiceDetail} onFeel={confirmVoiceEntry} onClose={() => { stopListening.current?.(); setVoiceFlow("closed"); setVoiceError(""); }} />}
-    {boot?.prefs.visible.coach !== false && <><button className="training-coach-launcher" onClick={() => setTrainingCoachOpen((open) => !open)} aria-expanded={trainingCoachOpen} aria-label={trainingCoachOpen ? "Cerrar coach" : "Hablar con el coach"}>{trainingCoachOpen ? "×" : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 10h8M8 13h5"/></svg>}</button>{trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach de esta sesión"><header><strong>Coach de esta sesión</strong><button onClick={() => setTrainingCoachOpen(false)} aria-label="Cerrar coach">×</button></header><CoachChat boot={boot} session={session} onSession={(next) => { setSession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onStartTraining={() => setTrainingCoachOpen(false)} onRestTimer={(seconds) => persistRest(seconds, true)} conversationScope={session.id} /></section>}</>}
+    {boot?.prefs.visible.coach !== false && <><button className="training-coach-launcher" onClick={() => setTrainingCoachOpen((open) => !open)} aria-expanded={trainingCoachOpen} aria-label={trainingCoachOpen ? "Cerrar coach" : "Hablar con el coach"}>{trainingCoachOpen ? "×" : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 10h8M8 13h5"/></svg>}</button>{trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach de esta sesión"><header><strong>Coach de esta sesión</strong><button onClick={() => setTrainingCoachOpen(false)} aria-label="Cerrar coach">×</button></header><CoachChat boot={boot} session={session} onSession={(next) => { setSession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onStartTraining={() => setTrainingCoachOpen(false)} onRestTimer={(seconds) => persistRest(seconds, true)} conversationScope={session.id} initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} /></section>}</>}
   </main>;
 
   return <main className="phone-app today-screen">
