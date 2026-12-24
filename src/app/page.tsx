@@ -1,7 +1,7 @@
 "use client";
 
 import { supabase } from "@/lib/supabase";
-import { currentSessionExercise } from "@/lib/adaptive";
+import { currentSessionExercise, reportsExercise } from "@/lib/adaptive";
 import { useEffect, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
 import AccountAccess from "@/components/AccountAccess";
@@ -352,7 +352,7 @@ export default function Home() {
     if (!session || !activeExercise) return;
     setVoiceText(""); setVoiceEntry(null); setVoiceError(""); setVoiceAnswer(""); setVoiceFlow("listening");
     stopListening.current = listenHold((text) => {
-      if (boot?.prefs.visible.coach !== false && /\b(hice|termine|complete|acabe|meti|levante|estoy haciendo|arranco con|empiezo con)\b/.test(text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""))) {
+      if (boot?.prefs.visible.coach !== false && (reportsExercise(text) || /\b(estoy haciendo|arranco con|empiezo con)\b/.test(text.toLowerCase()))) {
         setVoiceFlow("closed");
         setCoachVoiceMessage({ id: Date.now(), text });
         setTrainingCoachOpen(true);

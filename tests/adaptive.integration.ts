@@ -24,7 +24,8 @@ async function run() {
       session = result.session; state = result.state;
       return result.reply;
     };
-    assert.match(await turn("hice una serie recién de vuelos llaterales, 7,5kg 12 repeticiones"), /cuántas series/i);
+    assert.match(await turn("hice una serie recién de vuelos llaterales, 7,5kg 12 repeticiones"), /Terminaste/);
+    assert.match(await turn("No"), /cuántas series vas a hacer/i);
     const lateral = session.exercises.find((e) => e.exercise.name === "Elevaciones laterales");
     assert.ok(lateral);
     assert.equal(lateral.targetSets, 0);
@@ -61,6 +62,38 @@ async function run() {
     const { error: dateError } = await supabase.from("sessions").update({ session_date: yesterday }).eq("id", session.id);
     if (dateError) throw dateError;
     assert.match((await getDailyBrief("push")).headline, /2 de 3/);
+    await saveRoutine("push", [{ name: "Press banca", sets: 4, reps: 8, weightKg: 42.5, known: true }]);
+    session = await startSession("push"); state = EMPTY_CHAT;
+    assert.match(await turn("recién termino sentadillas"), /Terminaste las 4 series de Press banca/);
+    assert.match(await turn("Sí"), /cuántas series hiciste/i);
+    const benchDone = session.exercises.find((e) => e.exercise.name === "Press banca");
+    assert.equal(benchDone?.sets.length, 4);
+    assert.equal(benchDone?.sets[0].weightKg, 42.5);
+    assert.equal(benchDone?.sets[0].isEstimated, true);
+    await turn("2");
+    assert.match(await turn("50kg 10 repeticiones"), /Anoté/);
+    const { error: secondDateError } = await supabase.from("sessions").update({ session_date: yesterday }).eq("id", session.id);
+    if (secondDateError) throw secondDateError;
+    await saveRoutine("push", [
+      { name: "Press banca", sets: 3, reps: 8, weightKg: 40, known: true },
+      { name: "Press militar", sets: 3, reps: 10, weightKg: 12, known: true },
+    ]);
+    await saveRoutine("legs", [
+      { name: "Sentadilla", sets: 3, reps: 10, weightKg: 50, known: true },
+      { name: "Prensa", sets: 3, reps: 12, weightKg: 40, known: true },
+    ]);
+    session = await startSession("push"); state = EMPTY_CHAT;
+    assert.match(await turn("recién termino sentadillas"), /Terminaste las 3 series de Press banca/);
+    assert.match(await turn("No"), /cuántas series hiciste/i);
+    assert.equal(session.exercises.find((e) => e.exercise.name === "Press banca")?.stoppedEarly, true);
+    assert.equal(session.exercises.find((e) => e.exercise.name === "Press banca")?.sets.length, 0);
+    assert.ok(session.exercises.some((e) => e.exercise.name === "Prensa"));
+    assert.ok(!session.exercises.some((e) => e.exercise.name === "Press militar"));
+    assert.equal((await getRoutine("push")).items.length, 2);
+    await turn("2"); await turn("50kg 10 repeticiones");
+    assert.match(await turn("corrí 20 minutos"), /Terminaste/);
+    assert.match(await turn("No"), /20 minutos/);
+    assert.match(await turn("hice 2 series de flexiones 10 repeticiones"), /10 repeticiones/);
     console.log("Flujo adaptativo verificado.");
   } finally {
     await supabase.from("sessions").delete().eq("user_id", uid);

@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession } from "@/lib/gym";
-import { matchCatalog, replacementFor } from "@/lib/adaptive";
+import { matchCatalog, primaryMuscle, replacementFor } from "@/lib/adaptive";
 import type { Exercise, RoutineItem, Session, SessionExercise, TemplateKey } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -32,7 +32,7 @@ export async function resolvePerformed(text: string, session: Session | null, pr
   }
   const existing = session!.exercises.find((e) => e.exercise.id === incoming.id);
   const planned = Boolean(target || (existing && existing.sets.length > 0 && existing.targetSets > 0));
-  const targetSets = target?.sets ?? (planned ? existing!.targetSets : 0);
+  const targetSets = target?.sets ?? (planned ? existing!.targetSets : incoming.modality === "cardio" ? 1 : 0);
   const values = { exercise_id: incoming.id, target_sets: targetSets, stopped_early: false, target_reps: target?.reps ?? existing?.targetReps ?? incoming.defaultReps,
     target_weight_kg: target?.weightKg ?? existing?.targetWeightKg ?? 0, rest_seconds: incoming.restSeconds };
   let id: string;
@@ -91,13 +91,47 @@ export async function finishForSwitch(session: Session, id: string, completed: b
   const exercise = session.exercises.find((e) => e.id === id);
   if (!exercise) throw new Error("No encontré el ejercicio anterior.");
   const last = exercise.sets.at(-1);
-  if (completed && last && exercise.targetSets > exercise.sets.length) {
-    return recordPerformed(session, exercise, exercise.targetSets - exercise.sets.length, last.reps, last.weightKg, { estimated: true });
+  if (completed && exercise.targetSets > exercise.sets.length) {
+    return recordPerformed(session, exercise, exercise.targetSets - exercise.sets.length,
+      last?.reps ?? exercise.targetReps, last?.weightKg ?? exercise.targetWeightKg, { estimated: true });
   }
   const { error } = await supabase.from("session_exercises").update({
     stopped_early: !completed, ...(completed && !exercise.targetSets ? { target_sets: exercise.sets.length } : {}),
   }).eq("id", id);
   if (error) throw new Error(error.message);
+  return loadSession(session.id);
+}
+
+/** Reorganiza únicamente los pendientes de hoy al cambiar de grupo. */
+export async function replanAfterSwitch(session: Session, incoming: Exercise): Promise<Session> {
+  const uid = await ensureAuth();
+  const [{ data: routines, error: routineError }, { data: logs, error: logError }] = await Promise.all([
+    supabase.from("user_routines").select("items").eq("user_id", uid),
+    supabase.from("sets").select("session_exercise_id").in("session_exercise_id", session.exercises.map((e) => e.id)),
+  ]);
+  if (routineError || logError) throw new Error(routineError?.message ?? logError?.message);
+  const protectedIds = new Set((logs ?? []).map((s) => s.session_exercise_id));
+  const saved = (routines ?? []).map((r) => r.items as RoutineItem[]).find((items) => items.some((i) => i.exerciseId === incoming.id));
+  const savedIds = saved ? new Set(saved.map((i) => i.exerciseId)) : null;
+  const drop = session.exercises.filter((e) => !e.stoppedEarly && !protectedIds.has(e.id) && e.exercise.id !== incoming.id &&
+    (savedIds ? !savedIds.has(e.exercise.id) : primaryMuscle(e.exercise) !== primaryMuscle(incoming))).map((e) => e.id);
+  if (drop.length) {
+    const { error } = await supabase.from("session_exercises").delete().eq("session_id", session.id).in("id", drop);
+    if (error) throw new Error(error.message);
+  }
+  const kept = session.exercises.filter((e) => !drop.includes(e.id));
+  const missing = (saved ?? []).filter((i) => !kept.some((e) => e.exercise.id === i.exerciseId));
+  if (missing.length) {
+    const { data: catalog, error: catalogError } = await supabase.from("exercises").select("id,rest_seconds").in("id", missing.map((i) => i.exerciseId));
+    if (catalogError) throw new Error(catalogError.message);
+    const position = Math.max(0, ...kept.map((e) => e.position));
+    const { error } = await supabase.from("session_exercises").insert(missing.map((i, n) => ({
+      session_id: session.id, user_id: uid, exercise_id: i.exerciseId, position: position + n + 1,
+      target_sets: i.sets, target_reps: i.reps, target_weight_kg: i.weightKg ?? 0,
+      rest_seconds: catalog?.find((e) => e.id === i.exerciseId)?.rest_seconds ?? 90,
+    })));
+    if (error) throw new Error(error.message);
+  }
   return loadSession(session.id);
 }
 
