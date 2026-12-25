@@ -7,6 +7,8 @@ import { listen, listenHold, speechSupported, wordsToDigits } from "@/lib/voice"
 import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
+import CardioTracker from "./CardioTracker";
+import type { CardioPoint } from "@/types/gym";
 
 type SavedConversation = { messages: ChatMessage[]; state: ChatState; date: string; sessionId: string | null };
 
@@ -93,7 +95,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     } catch { /* El chat sigue disponible si el dispositivo no permite guardarlo. */ }
   }
 
-  async function send(raw: string) {
+  async function send(raw: string, trackedRoute?: CardioPoint[]) {
     const value = raw.trim();
     if (!value || !chatReady) return;
     if (value.toLowerCase() === "/reset") {
@@ -131,7 +133,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     setMessages(next); setText(""); setBusy(true);
     persistConversation(next, state, session?.id ?? null);
     try {
-      const r = await sendToCoach(next, state, { session, brief, currentExerciseId: current?.id });
+      const r = await sendToCoach(next, state, { session, brief, currentExerciseId: current?.id, trackedRoute });
       if (version !== turnVersion.current) return;
       setState(r.state); onSession(r.finished ? null : r.session);
       const completed = [...next, { role: "agent" as const, text: r.reply }];
@@ -232,6 +234,16 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           {ideas.map((q) => <button key={q} className={css.ask} onClick={() => send(q)}>{q}<span aria-hidden>→</span></button>)}
         </>}
         {messages.map((m, i) => <div key={i} className={`${css.msg} ${m.role === "user" ? css.user : css.agent}`}>{m.text}</div>)}
+        {state.asking === "bike_variant" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Al aire libre")}>Al aire libre</button>
+          <button disabled={busy} onClick={() => void send("Fija")}>Fija</button>
+        </div>}
+        {state.asking === "cardio_tracking" && state.bikeDraft && <CardioTracker draft={state.bikeDraft} busy={busy}
+          onFinish={(seconds, km, route) => {
+            const duration = Math.floor(seconds / 3600) + " horas " + Math.floor(seconds % 3600 / 60) + " minutos " + seconds % 60 + " segundos";
+            void send("Terminé bicicleta " + (state.bikeDraft?.variant === "outdoor" ? "libre" : "fija") + ", " + duration +
+              (km ? ", " + km + " km" : ""), route);
+          }} />}
         {state.asking === "switch_confirm" && <div className={css.chips} aria-label="Confirmar ejercicio anterior">
           <button disabled={busy} onClick={() => void send("Sí")}>Sí, terminé</button>
           <button disabled={busy} onClick={() => void send("No")}>No, dejé series pendientes</button>

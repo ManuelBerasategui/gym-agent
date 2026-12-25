@@ -9,6 +9,8 @@ import { currentSessionExercise, hasPerformedCount, parsePerformed, plainExercis
 import { findReportedExercise, finishForSwitch, recordPerformed, replanAfterSwitch, resetSavedRoutine, resolvePerformed, setPerformedTarget } from "@/lib/adaptive-session";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, VoiceEntry } from "@/types/gym";
 import { EMPTY_CHAT } from "@/types/gym";
+import { bikeTurn } from "@/lib/bike-chat";
+import type { CardioPoint } from "@/types/gym";
 
 const kg = (n: number) => String(n).replace(".", ",");
 
@@ -43,7 +45,7 @@ async function undoLastSet(session: Session): Promise<{ session: Session; text: 
   return { session: await loadSession(session.id), text: `Listo, borré la última serie de ${name} (${last.reps} × ${kg(Number(last.weight_kg))} kg).` };
 }
 
-export type ChatContext = { session: Session | null; brief: DailyBrief; currentExerciseId?: string };
+export type ChatContext = { session: Session | null; brief: DailyBrief; currentExerciseId?: string; trackedRoute?: CardioPoint[] };
 export type ChatResult = {
   reply: string; state: ChatState; session: Session | null; finished?: boolean;
   /** Rutina que se acaba de guardar (para mostrar "Rutina lista"). routineToday: quedó cargada como el entrenamiento de hoy. */
@@ -82,6 +84,10 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
       ? `Tomé las series restantes con ${reps} ${previous.exercise.modality === "cardio" ? "minutos" : "repeticiones"}${noLoad ? "" : ` y ${kg(weight ?? 0)} kg`}${last ? ", como la última" : ", según lo planeado"}. ` : "";
     return next ? { ...next, reply: note + next.reply } : { reply: note + "Listo, cambiamos de ejercicio. Decime qué hiciste.", state: EMPTY_CHAT, session: updated };
   }
+  if (["bike_variant", "cardio_duration", "cardio_distance", "cardio_tracking"].includes(state.asking ?? "")) {
+    const bike = await bikeTurn(text, state, ctx);
+    if (bike) return bike;
+  }
   const performed = reportsExercise(text);
   const current = currentSessionExercise(session);
   if (!confirmedSwitch && performed && session && current && (current.targetSets > current.sets.length || (current.targetSets === 0 && current.sets.length > 0))) {
@@ -92,6 +98,8 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
         switchDraft: { text, fromExerciseId: current.id } }, session };
     }
   }
+  const bike = await bikeTurn(text, state, ctx);
+  if (bike) return bike;
   if (/^reset rutina(?: |$)/.test(t) && text.trim().startsWith("/")) {
     if (!key) return { reply: "¿Qué rutina querés vaciar: piernas, espalda y bíceps, pecho y hombros o cuerpo completo?", state: { ...EMPTY_CHAT, asking: "reset_routine" }, session };
     return { reply: `¿Querés vaciar la rutina guardada de ${GROUP_NAMES[key]}? Tus series registradas se conservan. Respondé “sí” para confirmar.`, state: { ...EMPTY_CHAT, asking: "reset_routine", resetRoutineKey: key }, session };

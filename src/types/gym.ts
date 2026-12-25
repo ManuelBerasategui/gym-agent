@@ -30,6 +30,8 @@ export type SetLog = {
   createdAt: string; // ISO
   isWarmup: boolean;
   isEstimated?: boolean;
+  durationSeconds?: number | null;
+  distanceKm?: number | null;
 };
 
 /** Un ejercicio dentro de la sesión de hoy (el "objetivo" + lo ya hecho). */
@@ -250,10 +252,21 @@ export type AgentBoot = {
 
 // ---------- Chat con el agente ----------
 export type ChatMessage = { role: "user" | "agent"; text: string };
+export type CardioPoint = { latitude: number; longitude: number; timestamp: number };
+export type BikeDraft = {
+  mode: "done" | "start";
+  variant?: "outdoor" | "fixed";
+  durationSeconds?: number;
+  distanceKm?: number;
+  startedAt?: number;
+  route?: CardioPoint[];
+};
+
 export type ChatState = {
+  bikeDraft?: BikeDraft;
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   switchDraft?: { text: string; fromExerciseId: string };
   pendingAction?: "performed" | "starting" | "recorded";
   resetRoutineKey?: TemplateKey;

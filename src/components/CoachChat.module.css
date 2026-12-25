@@ -49,3 +49,7 @@
 .embedded .bar input { height:46px; }
 .embedded .round { width:46px; height:46px; }
 .embedded .holdHint { flex:none; }
+.cardioTracker { display:flex; flex-direction:column; gap:10px; padding:16px; margin:10px 0; border:1px solid #cbe9d8; border-radius:18px; background:#e6f7ed; color:#176b45; }
+.cardioTracker strong { font-size:32px; font-variant-numeric:tabular-nums; line-height:1; }
+.cardioTracker p { margin:0; font-size:12px; }
+.cardioTracker button { min-height:44px; border:1px solid #b8dfc8; border-radius:12px; background:#fff; color:#176b45; font-size:15px; font-weight:650; cursor:pointer; }

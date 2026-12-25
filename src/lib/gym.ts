@@ -72,6 +72,8 @@ const toSet = (r: any): SetLog => ({
   createdAt: r.created_at,
   isWarmup: Boolean(r.is_warmup),
   isEstimated: Boolean(r.is_estimated),
+  durationSeconds: r.duration_seconds ?? null,
+  distanceKm: r.distance_km == null ? null : Number(r.distance_km),
 });
 
 const toSessionExercise = (r: any, previous: SessionExercise["previous"]): SessionExercise => ({
