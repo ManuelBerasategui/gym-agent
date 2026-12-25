@@ -14,7 +14,7 @@ const TENS: Record<string, number> = {
 };
 
 const normalize = (s: string) =>
-  s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[¿?¡!.]/g, " ").replace(/\s+/g, " ").trim();
+  s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[¿?¡!]/g, " ").replace(/(?<!\d)\.|\.(?!\d)/g, " ").replace(/\s+/g, " ").trim();
 
 /** "cuarenta y cinco" -> "45", "dos y medio" -> "2.5", "dos coma cinco" -> "2.5" */
 export function wordsToDigits(text: string): string {

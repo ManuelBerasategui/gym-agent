@@ -560,3 +560,6 @@ body:has(.phone-app) { background: #e8edf4; }
 .entry-card.bodyweight-entry .entry-field { flex:1; }
 .rest-notification { margin-top:8px; padding:5px 0; border:0; background:transparent; color:#d6d8d1; font-size:9px; text-decoration:underline; }
 @media (min-width:760px) { .training-coach-launcher { right:calc((100vw - 390px)/2 - 30px); }.training-coach-panel { right:calc((100vw - 406px)/2 - 18px); } }
+
+.training-coach-launcher[aria-expanded="true"] { display:none; }
+.training-coach-panel { inset:auto auto max(12px, env(safe-area-inset-bottom)) 50%; transform:translateX(-50%); width:min(420px,calc(100vw - 20px)); height:min(82dvh,660px); max-height:calc(100dvh - 24px - env(safe-area-inset-top)); border-radius:18px; }

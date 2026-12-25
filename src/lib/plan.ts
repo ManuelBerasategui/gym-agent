@@ -139,8 +139,23 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   const routine = await getRoutine(key);
   const tpl = { title: routine.title };
   const history = await loadPrevious("");
+  const { data: prior } = await supabase.from("sessions")
+    .select("session_exercises(exercise_id,target_sets,stopped_early,sets(is_warmup))")
+    .lt("session_date", new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }))
+    .order("session_date", { ascending: false }).order("started_at", { ascending: false }).limit(100);
+  // Solo importa la sesión más reciente de cada ejercicio, aunque se haya completado.
+  const lastByExercise = new Map<string, { stopped: boolean; done: number; target: number }>();
+  for (const session of (prior ?? []) as any[]) for (const row of session.session_exercises ?? []) {
+    if (lastByExercise.has(row.exercise_id)) continue;
+    const done = (row.sets ?? []).filter((s: any) => !s.is_warmup).length;
+    if (done) lastByExercise.set(row.exercise_id, { stopped: row.stopped_early, done, target: row.target_sets });
+  }
   const suggestions: ExerciseSuggestion[] = routine.items.map((it): ExerciseSuggestion => {
     const prev = history.get(it.exerciseId);
+    const last = lastByExercise.get(it.exerciseId);
+    if (last?.stopped) return { exerciseName: it.name, lastWeightKg: prev?.weightKg ?? null,
+      suggestedWeightKg: prev?.weightKg ?? it.weightKg ?? 0,
+      text: `La última vez hiciste ${last.done}${last.target ? ` de ${last.target}` : ""} series de ${it.name}. Hoy podemos completar las que quedaron pendientes.` };
     if (it.weightKg === 0) {
       const activity = prefs.profile.trainingModes?.includes("cardio") ? "Contame cuántos minutos hiciste." : "Contame cuántas repeticiones hiciste.";
       return { exerciseName: it.name, lastWeightKg: null, suggestedWeightKg: 0, text: `${it.name}: ${it.reps} ${prefs.profile.trainingModes?.includes("cardio") ? "minutos" : "repeticiones"}. ${activity}` };
@@ -159,8 +174,9 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
         : `${it.name}: repetí ${kg(prev.weightKg)} kg hasta llegar a ${it.reps} repes.`,
     };
   });
+  const unfinished = suggestions.find((s) => lastByExercise.get(routine.items.find((i) => i.name === s.exerciseName)?.exerciseId ?? "")?.stopped);
   const rise = suggestions.find((s) => s.lastWeightKg !== null && s.suggestedWeightKg > s.lastWeightKg);
-  const headline = rise
+  const headline = unfinished ? unfinished.text : rise
     ? `¿Qué te parece si hoy probás subir ${kg(rise.suggestedWeightKg - (rise.lastWeightKg ?? 0))} kg en ${rise.exerciseName}?`
     : "Arrancá cuando quieras y contame cómo te va.";
   return {

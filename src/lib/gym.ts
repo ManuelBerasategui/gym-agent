@@ -71,6 +71,9 @@ const toSet = (r: any): SetLog => ({
   feel: r.feel,
   createdAt: r.created_at,
   isWarmup: Boolean(r.is_warmup),
+  isEstimated: Boolean(r.is_estimated),
+  durationSeconds: r.duration_seconds ?? null,
+  distanceKm: r.distance_km == null ? null : Number(r.distance_km),
 });
 
 const toSessionExercise = (r: any, previous: SessionExercise["previous"]): SessionExercise => ({
@@ -79,6 +82,7 @@ const toSessionExercise = (r: any, previous: SessionExercise["previous"]): Sessi
   position: r.position,
   exercise: toExercise(r.exercise),
   targetSets: r.target_sets,
+  stoppedEarly: Boolean(r.stopped_early),
   targetReps: r.target_reps,
   targetWeightKg: Number(r.target_weight_kg),
   restSeconds: r.rest_seconds,

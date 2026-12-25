@@ -29,6 +29,9 @@ export type SetLog = {
   feel: Feel | null;
   createdAt: string; // ISO
   isWarmup: boolean;
+  isEstimated?: boolean;
+  durationSeconds?: number | null;
+  distanceKm?: number | null;
 };
 
 /** Un ejercicio dentro de la sesión de hoy (el "objetivo" + lo ya hecho). */
@@ -37,7 +40,8 @@ export type SessionExercise = {
   sessionId: string;
   position: number;
   exercise: Exercise;
-  targetSets: number;
+  targetSets: number; // 0 = todavía no se indicó el objetivo de series
+  stoppedEarly?: boolean;
   targetReps: number;
   targetWeightKg: number; // peso sugerido para la próxima serie
   restSeconds: number;
@@ -178,6 +182,7 @@ export type VoiceEntry = {
   exerciseName: string | null; // ejercicio reconocido
   sessionExerciseId: string | null;
   sets: number;
+  repsPerSet?: number[];
   reps: number | null;
   weightKg: number | null;
   /** Lo que falta para poder guardar (la UI puede preguntar). */
@@ -247,10 +252,24 @@ export type AgentBoot = {
 
 // ---------- Chat con el agente ----------
 export type ChatMessage = { role: "user" | "agent"; text: string };
+export type CardioPoint = { latitude: number; longitude: number; timestamp: number };
+export type BikeDraft = {
+  mode: "done" | "start";
+  variant?: "outdoor" | "fixed";
+  durationSeconds?: number;
+  distanceKm?: number;
+  startedAt?: number;
+  route?: CardioPoint[];
+};
+
 export type ChatState = {
+  bikeDraft?: BikeDraft;
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "exercise" | "weight" | "reps" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  switchDraft?: { text: string; fromExerciseId: string };
+  pendingAction?: "performed" | "starting" | "recorded";
+  resetRoutineKey?: TemplateKey;
   /** Rutina dictada que espera saber de qué grupo es. */
   routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey; limitationDetails?: boolean } | null;
 };
