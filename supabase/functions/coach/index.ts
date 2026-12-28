@@ -6,10 +6,27 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 
 function provider() {
   const e = (k: string) => Deno.env.get(k);
+  const selected = e("COACH_PROVIDER")?.trim().toLowerCase();
   const custom = e("COACH_MODEL");
-  if (e("ANTHROPIC_API_KEY")) return { url: "https://api.anthropic.com/v1/chat/completions", key: e("ANTHROPIC_API_KEY"), model: custom ?? "claude-haiku-5-5" };
-  if (e("OPENAI_API_KEY")) return { url: "https://api.openai.com/v1/chat/completions", key: e("OPENAI_API_KEY"), model: custom ?? "gpt-4.1-mini" };
-  if (e("AI_GATEWAY_API_KEY")) return { url: "https://ai-gateway.vercel.sh/v1/chat/completions", key: e("AI_GATEWAY_API_KEY"), model: custom ?? "anthropic/claude-haiku-5.5" };
+  type ProviderName = "anthropic" | "openai" | "gateway" | "gemini" | "groq";
+  type ProviderConfig = { url: string; key: string; model: string };
+  const providers = {
+    anthropic: { url: "https://api.anthropic.com/v1/chat/completions", key: e("ANTHROPIC_API_KEY") ?? "", model: custom ?? "claude-haiku-5-5" },
+    openai: { url: "https://api.openai.com/v1/chat/completions", key: e("OPENAI_API_KEY") ?? "", model: custom ?? "gpt-4.1-mini" },
+    gateway: { url: "https://ai-gateway.vercel.sh/v1/chat/completions", key: e("AI_GATEWAY_API_KEY") ?? "", model: custom ?? "anthropic/claude-haiku-5.5" },
+    gemini: { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key: e("GEMINI_API_KEY") ?? "", model: custom ?? "gemini-3.5-flash-lite" },
+    groq: { url: "https://api.groq.com/openai/v1/chat/completions", key: e("GROQ_API_KEY") ?? "", model: custom ?? "openai/gpt-oss-120b" },
+  };
+  if (selected) {
+    if (!Object.hasOwn(providers, selected)) return null;
+    const config: ProviderConfig = providers[selected as ProviderName];
+    return config.key ? config : null;
+  }
+  // Preserve existing provider priority; use Gemini/Groq when those are the only configured keys.
+  for (const name of ["anthropic", "openai", "gateway", "gemini", "groq"] as const) {
+    const config = providers[name];
+    if (config.key) return config;
+  }
   return null;
 }
 
