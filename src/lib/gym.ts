@@ -300,6 +300,7 @@ export async function addExerciseToSession(sessionId: string | null, query: stri
   if (current) {
     const completed = (current.sets ?? []).filter((set: any) => !set.is_warmup).length;
     const patch: Record<string, number> = { target_sets: Math.max(completed, Math.min(12, Math.max(1, targetSets))), target_reps: Math.min(100, Math.max(1, targetReps)) };
+    patch.position = Math.min(0, ...(rows ?? []).map((row: any) => Number(row.position))) - 1;
     if (weightKg !== undefined) patch.target_weight_kg = Math.max(0, weightKg);
     const { error: updateError } = await supabase.from("session_exercises").update(patch).eq("id", current.id);
     if (updateError) throw new Error(updateError.message);
@@ -308,7 +309,7 @@ export async function addExerciseToSession(sessionId: string | null, query: stri
   const history = await loadPrevious(resolvedSessionId);
   const { error: insertError } = await supabase.from("session_exercises").insert({
     session_id: resolvedSessionId, user_id: uid, exercise_id: exercise.id,
-    position: Math.max(0, ...(rows ?? []).map((row: any) => Number(row.position))) + 1,
+    position: Math.min(0, ...(rows ?? []).map((row: any) => Number(row.position))) - 1,
     target_sets: Math.min(12, Math.max(1, targetSets)), target_reps: Math.min(100, Math.max(1, targetReps)),
     target_weight_kg: weightKg ?? history.get(exercise.id)?.weightKg ?? Number(exercise.default_weight_kg), rest_seconds: exercise.rest_seconds,
   });

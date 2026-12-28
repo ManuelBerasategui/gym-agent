@@ -567,3 +567,11 @@ body:has(.phone-app) { background: #e8edf4; }
 
 .training-coach-launcher[aria-expanded="true"] { display:none; }
 .training-coach-panel { inset:auto auto max(12px, env(safe-area-inset-bottom)) 50%; transform:translateX(-50%); width:min(420px,calc(100vw - 20px)); height:min(82dvh,660px); max-height:calc(100dvh - 24px - env(safe-area-inset-top)); border-radius:18px; }
+@media (max-width:759px) {
+  .training-coach-panel { inset:0; transform:none; width:100vw; height:100dvh; max-height:none; border:0; border-radius:0; }
+  .training-coach-panel .embeddedHeader { min-height:34px; padding:4px 10px; }
+  .training-coach-panel .embeddedHeader p { font-size:11px; }
+}
+@media (min-width:760px) {
+  .training-coach-panel { width:min(560px,calc(100vw - 48px)); height:min(88dvh,820px); }
+}

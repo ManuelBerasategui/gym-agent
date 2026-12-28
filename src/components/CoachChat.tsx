@@ -213,9 +213,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   return (
     <div className={`${css.wrap} ${onClose ? css.embedded : ""}`}>
       {onClose ? <header className={css.embeddedHeader}>
-        <div><h2>Tu coach</h2>{current && <p>{current.exercise.name} · {current.sets.length}/{current.targetSets || "?"} series</p>}</div>
+        <div>{current && <p>{current.exercise.name} · {current.sets.length}/{current.targetSets || "?"} series</p>}</div>
         <button type="button" onClick={onClose} aria-label="Cerrar coach">×</button>
-      </header> : <h1 className={css.head}>Tu coach</h1>}
+      </header> : null}
       {!onClose && current && onStartTraining && !onViewRoutine && <div className={css.progress}><b>{current.exercise.name}</b><span>{current.sets.length}/{current.targetSets || "?"} series, {current.targetReps} × {String(current.targetWeightKg).replace(".", ",")} kg</span></div>}
       <div ref={scroll} className={css.scroll} aria-live="polite">
         {resetNotice && <p className={css.restoreNote} role="status">Chat reiniciado. Tus rutinas y registros siguen guardados.</p>}
@@ -243,9 +243,15 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Al aire libre")}>Al aire libre</button>
           <button disabled={busy} onClick={() => void send("Fija")}>Fija</button>
         </div>}
-        {["setup_gym", "setup_extras"].includes(state.asking ?? "") && <div className={css.chips}>
+        {state.asking === "setup_gym" && <div className={css.chips}>
           <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>
           <button disabled={busy} onClick={() => void send("No")}>No</button>
+        </div>}
+        {state.asking === "setup_extras" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Cardio")}>Cardio</button>
+          <button disabled={busy} onClick={() => void send("Calistenia")}>Calistenia</button>
+          <button disabled={busy} onClick={() => void send("Ambos")}>Ambos</button>
+          <button disabled={busy} onClick={() => void send("Ninguno")}>Ninguno</button>
         </div>}
         {state.asking === "setup_split" && <div className={css.setupOptions}>
           {([
@@ -285,9 +291,16 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
             void send("Terminé bicicleta " + (state.bikeDraft?.variant === "outdoor" ? "libre" : "fija") + ", " + duration +
               (km ? ", " + km + " km" : ""), route);
           }} />}
-        {state.asking === "switch_schedule" && <div className={css.chips} aria-label="Decidir qué hacer con el ejercicio pendiente">
-          <button disabled={busy} onClick={() => void send("Después")}>Después</button>
-          <button disabled={busy} onClick={() => void send("No, hoy no")}>No, hoy no</button>
+        {state.asking === "switch_schedule" && <div className={css.chips} aria-label="Confirmar si terminaste el ejercicio actual">
+          <button disabled={busy} onClick={() => void send("Sí, terminé")}>Sí, terminé</button>
+          <button disabled={busy} onClick={() => void send("No, cambio")}>No, cambio</button>
+        </div>}
+        {state.asking === "switch_count" && <div className={css.chips} aria-label="Elegir cantidad de series">
+          {["3", "4", "Otra cantidad"].map((choice) => <button key={choice} disabled={busy} onClick={() => void send(choice === "Otra cantidad" ? "Otra cantidad" : choice)}>{choice}</button>)}
+        </div>}
+        {state.asking === "exercise_variant" && <div className={css.chips} aria-label="Elegir implemento">
+          <button disabled={busy} onClick={() => void send("Con barra")}>Barra</button>
+          <button disabled={busy} onClick={() => void send("Con mancuernas")}>Mancuernas</button>
         </div>}
         {state.asking === "warmup_confirm" && <div className={css.chips} aria-label="Confirmar entrada en calor">
           <button disabled={busy} onClick={() => void send("Sí")}>Sí, hice</button>

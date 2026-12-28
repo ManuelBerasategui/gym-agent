@@ -48,8 +48,12 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
 
   const total = session?.exercises.reduce((t, e) => t + e.targetSets, 0) ?? 0;
   const done = session?.exercises.reduce((t, e) => t + Math.min(e.sets.length, e.targetSets), 0) ?? 0;
+  const hasPlan = Object.values(boot.prefs.plan).some(Boolean)
+    || Object.values(boot.prefs.trainingExtras).some((items) => Boolean(items?.length))
+    || Object.values(boot.prefs.trainingExtraItems).some((items) => Boolean(items?.length));
   const today = boot.doneToday ? { kicker: "HOY", title: "Ya entrenaste.", copy: "Buen laburo. Mañana seguimos.", action: null }
-    : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: { label: "Armar mi rutina", run: onLoadRoutine } }
+    : !session && !hasPlan ? { kicker: "PRIMER PASO", title: "Todavía no cargaste una rutina.", copy: "Contale al coach cuántos días querés entrenar y qué actividades te gustan. Te ayuda a armarla.", action: { label: "Armar mi rutina", run: onLoadRoutine } }
+    : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: { label: "Ver mi rutina", run: () => onNavigate("routine") } }
     : session ? { kicker: "HOY TOCA", title: session.title, copy: done ? `Llevás ${done} de ${total} series.` : boot.brief.headline, action: { label: done ? "Seguir entrenando" : "Empezar entrenamiento", run: onTrain } }
     : { kicker: "HOY TOCA", title: boot.brief.title, copy: boot.brief.headline, action: { label: busy ? "Cargando…" : boot.brief.activity ? "Empezar actividad" : "Armar mi rutina", run: onLoadRoutine } };
   if (!boot.doneToday && !session && !boot.prefs.profile.trainingModes?.includes("weights")) {

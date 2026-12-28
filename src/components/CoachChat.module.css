@@ -65,6 +65,7 @@
 .embeddedHeader button { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:#edf2f5; color:#35434d; font-size:23px; cursor:pointer; }
 .embedded .scroll { flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px 12px; }
 .embedded .msg { max-width:92%; line-height:1.45; overflow-wrap:anywhere; white-space:pre-wrap; }
+.embedded .msg { max-width:96%; padding:13px 16px; font-size:17px; line-height:1.48; }
 .embedded .scroll .chips { flex-wrap:wrap; overflow:visible; padding:8px 0; }
 .embedded .scroll .chips button { min-height:44px; white-space:normal; text-align:left; }
 .embedded .bar { flex:none; padding:8px 12px max(10px, env(safe-area-inset-bottom)); border-top:1px solid #dce4e9; background:#fff; }

@@ -114,8 +114,13 @@ Deno.serve(async (req) => {
       },
       async add_exercise_to_session(a) {
         const ex = find(a.exercise); const s = await ensure("Entrenamiento libre");
-        if (s.session_exercises.some((x: any) => x.exercise_id === ex.id)) return `${ex.name} ya está en tu rutina de hoy.`;
-        const position = Math.max(0, ...s.session_exercises.map((x: any) => Number(x.position))) + 1;
+        const firstPosition = Math.min(0, ...s.session_exercises.map((x: any) => Number(x.position))) - 1;
+        const existing = s.session_exercises.find((x: any) => x.exercise_id === ex.id);
+        if (existing) {
+          must(await db.from("session_exercises").update({ position: firstPosition }).eq("id", existing.id));
+          return `${ex.name} ya estaba en la rutina; ahora es el ejercicio actual.`;
+        }
+        const position = firstPosition;
         const settings = { ...a, sets: ex.modality === "cardio" ? 1 : a.sets, reps: a.reps ?? (ex.modality === "cardio" ? 20 : ex.default_reps), weight_kg: ex.modality === "weights" ? a.weight_kg : 0 };
         must(await db.from("session_exercises").insert(row(s, ex, position, settings)).select().single());
         return `${ex.name} agregado al final de la rutina de hoy. No se registraron series.`;
@@ -166,7 +171,9 @@ REGLAS
 - Diferenciá planes de acciones: "voy a hacer", "sumame" o "meteme" nunca significa que ya hizo series. Si el ejercicio no está en la sesión de hoy, usá add_exercise_to_session; conserva los ejercicios existentes y los pesos/series dictados.
 - Si el usuario pide cambiar una variante (barra, mancuerna, máquina), usá swap_exercise con el equivalente correcto del catálogo y confirmá el cambio aplicado.
 - Si cuenta series pero falta peso o repeticiones, preguntá SOLO eso en una frase. Nunca inventes ni asumas datos.
-- Cuando tengas todo, usá log_sets y confirmá con lo que sigue. Si hizo todas las repeticiones y la sintió fácil, proponé subir 2,5 kg (1 kg en pesos chicos). Si le costó, mantené o bajá.
+- Cuando el usuario ya informó ejercicio, series, repeticiones y peso, registrá con log_sets sin preguntar cómo se sintió. Confirmá brevemente y seguí con la próxima serie o ejercicio; feel es opcional y solo se guarda si el usuario lo ofrece.
+- Para mancuernas, el peso indicado es por mancuerna y se guarda así, sin duplicarlo. Para barra, pedí y guardá el peso total incluyendo la barra.
+- Cuando tengas todo, usá log_sets y confirmá con lo que sigue. Si hizo todas las repeticiones y la sintió fácil (porque lo dijo espontáneamente), proponé subir 2,5 kg (1 kg en pesos chicos). Si le costó, mantené o bajá.
 - En calistenia no propongas kilos: ajustá el objetivo en repeticiones. En cardio, reps representa minutos de actividad; guardá peso 0 y no lo presentes como una carga.
 - Si pide una rutina y no sabés qué quiere trabajar o su nivel, hacé una sola pregunta. Si ya alcanza, usá create_routine (4 a 6 ejercicios) y resumila.
 - Si una máquina está ocupada, elegí un equivalente del mismo grupo y usá swap_exercise.
