@@ -107,7 +107,7 @@ export function parseVoice(transcript: string, session: Session, fallbackExercis
   return {
     transcript, exerciseName: target?.name ?? null, sessionExerciseId: target?.id ?? null,
     sets: Math.max(1, Math.min(sets, 10)), reps, weightKg: weight, missing, assumed,
-    isWarmup: /\b(?:entrada en calor|calentamiento|serie de aproximacion)\b/.test(normalize(transcript)),
+    isWarmup: /\b(?:entrada en calor|entre en calor|calentamiento|serie de aproximacion)\b/.test(normalize(transcript)),
   };
 }
 

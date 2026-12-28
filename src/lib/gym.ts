@@ -83,6 +83,8 @@ const toSessionExercise = (r: any, previous: SessionExercise["previous"]): Sessi
   exercise: toExercise(r.exercise),
   targetSets: r.target_sets,
   stoppedEarly: Boolean(r.stopped_early),
+  warmupDone: Boolean(r.warmup_done) || Boolean((r.sets ?? []).some((set: any) => set.is_warmup)),
+  warmupChecked: Boolean(r.warmup_checked) || Boolean(r.warmup_done) || Boolean((r.sets ?? []).some((set: any) => set.is_warmup)),
   targetReps: r.target_reps,
   targetWeightKg: Number(r.target_weight_kg),
   restSeconds: r.rest_seconds,

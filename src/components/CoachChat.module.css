@@ -31,6 +31,14 @@
 .viewRoutine b { font-size:20px; }
 .routineActions { display:grid; grid-template-columns:1fr 1fr; gap:9px; padding:8px 0 14px; }
 .routineActions button { min-height:46px; padding:8px 12px; border:1px solid #bfe6cf; border-radius:14px; background:#fff; color:#176b45; font-size:14px; font-weight:750; cursor:pointer; }
+.setupOptions { display:grid; gap:8px; padding:8px 0 14px; }
+.setupOptions>button:not(.setupContinue) { display:flex; align-items:center; gap:11px; width:100%; min-height:58px; padding:10px 12px; border:1px solid #dce6e2; border-radius:16px; background:#fff; color:#24323b; text-align:left; cursor:pointer; }
+.setupOptions>button>span:nth-child(2) { display:grid; gap:3px; }
+.setupOptions strong { font-size:13px; }.setupOptions small { color:#83909b; font-size:11px; }
+.setupCheck { display:grid; place-items:center; flex:none; width:22px; height:22px; border:1.5px solid #b6c6bd; border-radius:7px; color:#fff; font-size:14px; }
+.setupSelected { border-color:#20b96e!important; background:#effaf4!important; }.setupSelected .setupCheck { border-color:#20b96e; background:#20b96e; }
+.setupOptions .setupContinue { min-height:46px; margin-top:3px; border:0; border-radius:15px; background:#26c876; color:#fff; font-size:14px; font-weight:750; cursor:pointer; }
+.setupHint { margin:0 4px 10px; padding:10px 12px; border-radius:13px; background:#e6f7ed; color:#28734f; font-size:12px; line-height:1.4; }
 /* Mantener apretado para grabar */
 .hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .15s}
 .hold.on{transform:scale(1.18);box-shadow:0 0 0 8px #c8372d26}

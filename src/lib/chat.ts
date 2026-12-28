@@ -6,12 +6,12 @@ import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import { currentSessionExercise, hasPerformedCount, parsePerformed, plainExercise, reportsExercise } from "@/lib/adaptive";
-import { findReportedExercise, finishForSwitch, recordPerformed, resetSavedRoutine, resolvePerformed, setPerformedTarget } from "@/lib/adaptive-session";
+import { findReportedExercise, finishForSwitch, recordPerformed, resetSavedRoutine, resolvePerformed, setExerciseTarget, setPerformedTarget, setWarmupDone } from "@/lib/adaptive-session";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
 import { EMPTY_CHAT } from "@/types/gym";
 import { bikeTurn } from "@/lib/bike-chat";
 import type { CardioPoint } from "@/types/gym";
-import { DAY_NAMES as SCHEDULE_DAY_NAMES } from "@/lib/schedule-model";
+import type { ScheduledRoutineItem } from "@/types/gym";
 
 const kg = (n: number) => String(n).replace(".", ",");
 
@@ -53,7 +53,7 @@ export type ChatResult = {
   routine?: Routine; routineToday?: boolean; routineReady?: boolean;
 };
 
-const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "cuerpo completo" };
+const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríceps", pull: "espalda y bíceps", legs: "piernas", full: "Full body" };
 
 const WEEK_KEYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 function setupDays(count: number): DayKey[] {
@@ -66,66 +66,111 @@ async function finishRoutineSetup(state: ChatState, ctx: ChatContext): Promise<C
   const prefs = await getPrefs(), setup = state.routineSetup ?? {};
   const days = setupDays(prefs.profile.daysPerWeek ?? 3);
   const plan = { ...prefs.plan };
-  const extras: UserPrefs["trainingExtras"] = { ...prefs.trainingExtras };
-  const groups: TemplateKey[] = setup.split === "full" ? ["full"] : ["push", "pull", "legs"];
+  const extras: UserPrefs["trainingExtras"] = {};
+  const extraItems: UserPrefs["trainingExtraItems"] = {};
+  const groups: TemplateKey[] = setup.groups?.length ? setup.groups : setup.split === "full" ? ["full"] : ["push", "pull", "legs"];
   const lines: string[] = [];
+  let extraNames: string[] = [];
+  if (setup.extraDraft?.exerciseIds.length) {
+    const { data, error } = await supabase.from("exercises").select("id,name,default_sets,default_reps,default_weight_kg,modality,equipment")
+      .in("id", setup.extraDraft.exerciseIds);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as { id: string; name: string; default_sets: number; default_reps: number; default_weight_kg: number; modality?: string; equipment?: string }[];
+    const items: ScheduledRoutineItem[] = rows.map((exercise) => ({ exerciseId: exercise.id, name: exercise.name,
+      sets: exercise.default_sets, reps: exercise.default_reps, weightKg: Number(exercise.default_weight_kg),
+      modality: exercise.modality, equipment: exercise.equipment }));
+    extraNames = items.map((item) => item.name);
+    const extraDays = setupDays(setup.extraDraft.daysPerWeek ?? 1);
+    for (const day of extraDays) extraItems[day] = items;
+  }
   if (setup.gym) {
     for (const day of WEEK_KEYS) plan[day] = null;
     days.forEach((day, index) => { plan[day] = groups[index % groups.length]; });
-    for (const day of Object.keys(extras) as DayKey[]) delete extras[day];
-    if (setup.extras?.length) for (const day of days.slice(0, Math.min(2, days.length))) extras[day] = setup.extras;
+    if (extraNames.length) for (const day of Object.keys(extraItems) as DayKey[]) extras[day] = [];
     for (const group of [...new Set(days.map((day, index) => plan[day] ?? groups[index % groups.length]))]) {
       const routine = await getRoutine(group);
-      lines.push(group === "full" ? `Cuerpo completo: ${routine.items.map((item) => routineLine(item)).join(", ")}` :
+      lines.push(group === "full" ? `Full body: ${routine.items.map((item) => routineLine(item)).join(", ")}` :
         `${GROUP_NAMES[group]}: ${routine.items.map((item) => routineLine(item)).join(", ")}`);
     }
-    await setPrefs({ plan, trainingExtras: extras });
+    await setPrefs({ plan, trainingExtras: extras, trainingExtraItems: extraItems });
   } else {
     for (const day of days) plan[day] = null;
-    const selected = setup.extras ?? [];
     const habits = { ...prefs.activityHabits };
-    selected.forEach((activity, index) => { habits[days[index % days.length]] = { activity, time: prefs.notifyTime }; });
-    await setPrefs({ plan, activityHabits: habits, trainingExtras: extras });
-    const names = selected.map((activity) => activity === "cardio" ? "cardio" : "calistenia").join(" y ");
-    return { reply: `Listo. Organicé ${names || "tus actividades"} para ${days.map((day) => SCHEDULE_DAY_NAMES[day]).join(", ")}. Si querés cambiar algo, decímelo por audio o mensaje.`, state: { ...EMPTY_CHAT, asking: "routine_ready", routineSetup: setup }, session: ctx.session, routineReady: true };
+    const extraDays = setupDays(setup.extraDraft?.daysPerWeek ?? 1);
+    for (const day of extraDays) {
+      const items = extraItems[day] ?? [];
+      extraItems[day] = items;
+      if (items.length) habits[day] = { activity: items.some((item) => item.modality === "cardio") ? "cardio" : "calisthenics", time: prefs.notifyTime };
+    }
+    await setPrefs({ plan, activityHabits: habits, trainingExtras: extras, trainingExtraItems: extraItems });
+    return { reply: `Listo. Organicé tus actividades${extraNames.length ? `: ${extraNames.join(", ")} (${setup.extraDraft?.daysPerWeek} días por semana)` : ""}. Si querés cambiar algo, decímelo por audio o mensaje.`, state: { ...EMPTY_CHAT, asking: "routine_ready", routineSetup: setup }, session: ctx.session, routineReady: true };
   }
   const detail = lines.length ? `\n${lines.join("\n")}` : "";
-  const extraText = setup.extras?.length ? ` También sumé ${setup.extras.map((activity) => activity === "cardio" ? "cardio" : "calistenia").join(" y ")} algunos días.` : "";
+  const extraText = extraNames.length ? ` También sumé ${extraNames.join(", ")} ${setup.extraDraft?.daysPerWeek} días por semana.` : "";
   return { reply: `Listo, te armé la rutina.${detail}${extraText}\nTodo lo que quieras cambiar, decímelo por audio o mensaje. ¿Querés repetir estos ejercicios en todos tus entrenamientos o preferís que vayamos variando?`, state: { ...EMPTY_CHAT, asking: "setup_variety", routineSetup: setup }, session: ctx.session };
 }
 
 async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext): Promise<ChatResult | null> {
   const t = plainExercise(text);
+  const setup = state.routineSetup ?? {};
+  const askGroups = (next: ChatState["routineSetup"] = setup): ChatResult => ({
+    reply: "Elegí Full body si querés entrenar todo el cuerpo en cada sesión. Si preferís dividir, marcá todos los grupos que quieras incluir y tocá Continuar.",
+    state: { ...state, asking: "setup_split", routineSetup: next }, session: ctx.session,
+  });
+  const askExtras = (next: ChatState["routineSetup"] = setup): ChatResult => ({
+    reply: "¿Querés sumar cardio o calistenia algunos días de la semana?",
+    state: { ...state, asking: "setup_extras", routineSetup: next }, session: ctx.session,
+  });
   if (state.asking === "setup_gym") {
-    if (/^(si|dale|obvio|quiero)$/.test(t)) return { reply: "¿Preferís una rutina full body o separada por músculos?", state: { ...state, asking: "setup_split", routineSetup: { ...state.routineSetup, gym: true } }, session: ctx.session };
+    if (/^(si|dale|obvio|quiero)$/.test(t)) return askGroups({ ...setup, gym: true });
     if (/^(no|nop)$/.test(t)) {
-      const modes = (await getPrefs()).profile.trainingModes ?? [];
-      const selected = modes.filter((mode): mode is "cardio" | "calisthenics" => mode === "cardio" || mode === "calisthenics");
-      if (selected.length) return { reply: `Me habías dicho que hacés ${selected.map((mode) => mode === "cardio" ? "cardio" : "calistenia").join(" y ")}. ¿Querés que lo sume algunos días?`, state: { ...state, asking: "setup_extras", routineSetup: { ...state.routineSetup, gym: false } }, session: ctx.session };
-      return finishRoutineSetup({ ...state, routineSetup: { ...state.routineSetup, gym: false, extras: [] } }, ctx);
+      return askExtras({ ...setup, gym: false, groups: [] });
     }
     return { reply: "¿Querés entrenar en el gimnasio? Respondé sí o no.", state, session: ctx.session };
   }
   if (state.asking === "setup_split") {
-    const split: "full" | "split" | undefined = /full|cuerpo completo|todo el cuerpo/.test(t) ? "full" : /separ|musculo|divid|grupo/.test(t) ? "split" : undefined;
-    if (!split) return { reply: "Elegí full body o separada por músculos.", state, session: ctx.session };
-    const modes = (await getPrefs()).profile.trainingModes ?? [];
-    const selected = modes.filter((mode): mode is "cardio" | "calisthenics" => mode === "cardio" || mode === "calisthenics");
-    const next = { ...state.routineSetup, gym: true, split };
-    if (selected.length) return { reply: `Vos me habías dicho que hacés ${selected.map((mode) => mode === "cardio" ? "cardio" : "calistenia").join(" y ")}. ¿Querés que lo sumemos algunos días?`, state: { ...state, asking: "setup_extras", routineSetup: next }, session: ctx.session };
-    return finishRoutineSetup({ ...state, routineSetup: { ...next, extras: [] } }, ctx);
+    const groups: TemplateKey[] = /\b(full\s*body|cuerpo completo|todo el cuerpo)\b/.test(t) ? ["full"] : [
+      ...(/\b(pecho|hombro|triceps|push)\b/.test(t) ? ["push" as const] : []),
+      ...(/\b(espalda|biceps|pull)\b/.test(t) ? ["pull" as const] : []),
+      ...(/\b(pierna|piernas|legs)\b/.test(t) ? ["legs" as const] : []),
+    ];
+    if (!groups.length) return askGroups({ ...setup, gym: true });
+    return askExtras({ ...setup, gym: true, split: groups.includes("full") ? "full" : "split", groups });
   }
   if (state.asking === "setup_extras") {
-    if (/^(si|dale|obvio|quiero)$/.test(t)) {
-      const modes = (await getPrefs()).profile.trainingModes ?? [];
-      const extras = modes.filter((mode): mode is "cardio" | "calisthenics" => mode === "cardio" || mode === "calisthenics");
-      return finishRoutineSetup({ ...state, routineSetup: { ...state.routineSetup, extras } }, ctx);
-    }
-    if (/^(no|nop)$/.test(t)) return finishRoutineSetup({ ...state, routineSetup: { ...state.routineSetup, extras: [] } }, ctx);
+    if (/^(si|dale|obvio|quiero|sumemos|de una)$/.test(t)) return {
+      reply: "Dale. Mandame un audio o escribime qué ejercicios querés sumar y cuántos días por semana. Por ejemplo: “correr y lagartijas, 2 días por semana”.",
+      state: { ...state, asking: "setup_extra_details", routineSetup: { ...setup, extras: ["cardio", "calisthenics"] } }, session: ctx.session,
+    };
+    if (/^(no|nop|ahora no)$/.test(t)) return finishRoutineSetup({ ...state, routineSetup: { ...setup, extras: [] } }, ctx);
     return { reply: "¿Querés que sume esas actividades algunos días? Respondé sí o no.", state, session: ctx.session };
   }
+  if (state.asking === "setup_extra_details") {
+    const normalized = wordsToDigits(text);
+    const daysMatch = normalized.match(/\b(\d{1,2})\s*(?:dias?|veces?)\b/);
+    const standaloneDays = setup.extraDraft ? normalized.trim().match(/^(\d{1,2})$/) : null;
+    const parsedDays = daysMatch ? Number(daysMatch[1]) : standaloneDays ? Number(standaloneDays[1]) : undefined;
+    const exerciseIds = setup.extraDraft?.exerciseIds ?? [];
+    if (!exerciseIds.length) {
+      const exerciseText = normalized.replace(/\b\d{1,2}\s*(?:dias?|veces?)(?:\s*(?:a la|por)\s+semana)?\b/g, " ")
+        .replace(/\b(quiero|sumar|sumemos|agregar|agreguemos|hacer|hacemos|voy|a la semana|por semana|cada|semana|dias?|veces?|cardio|calistenia|tambien|algunos|algunas|ejercicios?)\b/g, " ");
+      const parts = exerciseText.split(/,|\s+y\s+|\s+o\s+/).map((part) => part.trim()).filter((part) => part.length >= 3);
+      for (const part of parts) {
+        const exercise = await findReportedExercise(part);
+        if (exercise && exercise.modality && ["cardio", "calisthenics"].includes(exercise.modality) && !exerciseIds.includes(exercise.id)) exerciseIds.push(exercise.id);
+      }
+    }
+    if (!exerciseIds.length) return { reply: "No llegué a identificar los ejercicios. Decime sus nombres y cuántos días por semana querés hacerlos; por ejemplo, “correr y lagartijas, 2 días”.", state, session: ctx.session };
+    if (!parsedDays && !setup.extraDraft?.daysPerWeek) return {
+      reply: "Ya anoté qué ejercicios querés sumar. ¿Cuántos días por semana los querés hacer?",
+      state: { ...state, routineSetup: { ...setup, extraDraft: { exerciseIds } } }, session: ctx.session,
+    };
+    const daysPerWeek = parsedDays ?? setup.extraDraft?.daysPerWeek ?? 1;
+    if (daysPerWeek < 1 || daysPerWeek > 7) return { reply: "Elegí entre 1 y 7 días por semana.", state, session: ctx.session };
+    return finishRoutineSetup({ ...state, routineSetup: { ...setup, extraDraft: { exerciseIds, daysPerWeek } } }, ctx);
+  }
   if (/^(armame|armar|quiero que me armes|quiero una rutina|ayudame a armar)/.test(t)) {
-    return { reply: "¿Querés trabajar todo el cuerpo en el gimnasio?", state: { ...EMPTY_CHAT, asking: "setup_gym", routineSetup: {} }, session: ctx.session };
+    return { reply: "¿Querés entrenar en el gimnasio?", state: { ...EMPTY_CHAT, asking: "setup_gym", routineSetup: {} }, session: ctx.session };
   }
   return null;
 }
@@ -138,7 +183,7 @@ function performedLabel(name: string, sets: number, reps: number, weight: number
 }
 
 /** Los registros reales se procesan antes del modelo para no inventar objetivos ni cambiar la rutina semanal. */
-async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, confirmedSwitch = false): Promise<ChatResult | null> {
+async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, confirmedSwitch = false, replaceUnstarted = true): Promise<ChatResult | null> {
   const t = plainExercise(text);
   const { session, brief } = ctx;
   const key = detectGroup(text) ?? (session ? detectGroup(session.title) : null) ?? brief.templateKey;
@@ -169,19 +214,28 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
     if (/^(no|seguir|cancelar)$/.test(t)) return { reply: "Dale, seguimos. Decime qué ejercicio estás haciendo.", state: EMPTY_CHAT, session };
     return { reply: "¿Querés cerrar el entrenamiento igual aunque falten ejercicios? Respondé sí o no.", state, session };
   }
-  if (state.asking === "switch_confirm" && state.switchDraft && session) {
-    if (!/^(si|no|dale|confirmo)$/.test(t)) return { reply: "Elegí Sí o No para cerrar el ejercicio anterior.", state, session };
-    const completed = t !== "no";
+  if (state.asking === "warmup_confirm" && state.pending && session) {
+    if (!/^(si|no|dale|nop|sí, hice|no hice)$/.test(t)) return { reply: `¿Hiciste entrada en calor para ${state.pending.exerciseName}? Respondé sí o no.`, state, session };
+    const done = !/^(no|nop|no hice)$/.test(t);
+    const updated = state.pending.sessionExerciseId ? await setWarmupDone(session, state.pending.sessionExerciseId, done) : session;
+    const entry = state.pending;
+    const exercise = updated.exercises.find((item) => item.id === entry.sessionExerciseId);
+    if (!exercise || entry.reps === null || entry.weightKg === null) return { reply: "Me falta un dato de la serie. Decime de nuevo las repeticiones y el peso.", state: EMPTY_CHAT, session: updated };
+    const recorded = await recordPerformed(updated, exercise, entry.sets, entry.reps, entry.weightKg, { repsPerSet: entry.repsPerSet });
+    const prefix = done ? `Anoté que hiciste entrada en calor para ${exercise.exercise.name}. ` : "Dale, lo anoté. " ;
+    const ack = `Anoté ${performedLabel(entry.exerciseName!, entry.sets, entry.reps, entry.weightKg, exercise.exercise.modality, exercise.exercise.equipment)}.`;
+    if (exercise.targetSets === 0) return { reply: `${prefix}${ack} ¿Cuántas series vas a hacer en total?`, state: { pending: entry, asking: "target_sets", pendingAction: "recorded" }, session: recorded };
+    return { reply: prefix + ack, state: EMPTY_CHAT, session: recorded };
+  }
+  if (state.asking === "switch_schedule" && state.switchDraft && session) {
+    const after = /^(despues|luego|mas tarde|sí, despues)$/.test(t);
+    const skip = /^(no|no hoy|no hoy no|no voy a hacerla|saltear|la salteo)$/.test(t);
+    if (!after && !skip) return { reply: "¿La hacés después o la salteamos hoy?", state, session };
     const previous = session.exercises.find((e) => e.id === state.switchDraft!.fromExerciseId);
-    const updated = await finishForSwitch(session, state.switchDraft.fromExerciseId, completed);
-    const next = await adaptiveTurn(state.switchDraft.text, EMPTY_CHAT, { ...ctx, session: updated }, true);
-    const last = previous?.sets.at(-1);
-    const reps = last?.reps ?? previous?.targetReps;
-    const weight = last?.weightKg ?? previous?.targetWeightKg;
-    const noLoad = previous?.exercise.modality === "calisthenics" || previous?.exercise.modality === "cardio";
-    const note = completed && previous && previous.targetSets > previous.sets.length
-      ? `Tomé las series restantes con ${reps} ${previous.exercise.modality === "cardio" ? "minutos" : "repeticiones"}${noLoad ? "" : ` y ${kg(weight ?? 0)} kg`}${last ? ", como la última" : ", según lo planeado"}. ` : "";
-    return next ? { ...next, reply: note + next.reply } : { reply: note + "Listo, cambiamos de ejercicio. Decime qué hiciste.", state: EMPTY_CHAT, session: updated };
+    const updated = skip ? await finishForSwitch(session, state.switchDraft.fromExerciseId, false) : session;
+    const next = await adaptiveTurn(state.switchDraft.text, EMPTY_CHAT, { ...ctx, session: updated }, true, false);
+    return next ? { ...next, reply: `${skip ? `Dale, saco ${previous?.exercise.name} de hoy. ` : `Dale, dejo ${previous?.exercise.name} para después. `}${next.reply}` } :
+      { reply: "Dale, ya quedó actualizado lo de hoy.", state: EMPTY_CHAT, session: updated };
   }
   if (["bike_variant", "cardio_duration", "cardio_distance", "cardio_tracking"].includes(state.asking ?? "")) {
     const bike = await bikeTurn(text, state, ctx);
@@ -193,14 +247,13 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
   if (!confirmedSwitch && (performed || isStarting) && session && current && (current.targetSets > current.sets.length || (current.targetSets === 0 && current.sets.length > 0))) {
     const incoming = await findReportedExercise(text);
     if (incoming && incoming.id !== current.exercise.id) {
-      const quantity = current.exercise.modality === "cardio" ? " la actividad" : current.targetSets ? ` las ${current.targetSets} series` : "";
-      return { reply: `¿Terminaste${quantity} de ${current.exercise.name}?`, state: { ...EMPTY_CHAT, asking: "switch_confirm",
+      return { reply: `¿Vas a hacer ${current.exercise.name} después o no?`, state: { ...EMPTY_CHAT, asking: "switch_schedule",
         switchDraft: { text, fromExerciseId: current.id } }, session };
     }
   }
   const bike = await bikeTurn(text, state, ctx);
   if (bike) return bike;
-  const ordinal = t.match(/\b(?:termine|completo|hice)\s+(?:la\s+)?(primera|segunda|tercera|cuarta|quinta|\d+)\s*(?:serie)?(?:\s+de\s+(.+))?$/);
+  const ordinal = t.match(/\b(?:termine|completo|hice)\s+(?:la\s+)?(primera|segunda|tercera|cuarta|quinta)\s*(?:serie)?(?:\s+de\s+(.+))?$/);
   if (ordinal && session) {
     const ordinalValues: Record<string, number> = { primera: 1, segunda: 2, tercera: 3, cuarta: 4, quinta: 5 };
     const number = ordinalValues[ordinal[1]] ?? Number(ordinal[1]);
@@ -247,11 +300,25 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
     const updated = await setPerformedTarget(session, ex.id, count);
     if (state.pendingAction === "starting" && state.pending) {
       const noLoad = ex.exercise.modality === "calisthenics" || ex.exercise.modality === "cardio";
-      const entry: VoiceEntry = { ...state.pending, sets: 1, weightKg: noLoad ? 0 : null, reps: null, missing: noLoad ? ["reps"] : ["weight", "reps"] };
-      return { reply: `Listo, ${ex.exercise.name}: ${count} series. ¿A cuántas repeticiones apuntamos?`,
-        state: { pending: entry, asking: "reps", pendingAction: "performed" }, session: updated };
+      const entry: VoiceEntry = { ...state.pending, sets: count, weightKg: noLoad ? 0 : state.pending.weightKg, reps: state.pending.reps, missing: [] };
+      if (entry.reps === null) return { reply: `Listo, ${ex.exercise.name}: ${count} series. ¿A cuántas repeticiones apuntamos?`,
+        state: { pending: entry, asking: "reps", pendingAction: "starting" }, session: updated };
+      if (entry.weightKg === null) return { reply: `¿Con cuánto peso querés arrancar en ${ex.exercise.name}? (en kg)`,
+        state: { pending: entry, asking: "weight", pendingAction: "starting" }, session: updated };
+      const planned = await setExerciseTarget(updated, ex.id, entry.reps, entry.weightKg);
+      return { reply: `Dale, dejamos ${ex.exercise.name} en ${count} × ${entry.reps}${noLoad ? "" : ` con ${kg(entry.weightKg)} kg`}. Cuando hagas la primera serie, contámela y te pregunto por la entrada en calor si hace falta.`, state: EMPTY_CHAT, session: planned };
     }
     return { reply: `Listo, ${ex.exercise.name}: ${count} series en total para hoy.`, state: EMPTY_CHAT, session: updated };
+  }
+
+  if ((state.asking === "reps" || state.asking === "weight") && state.pending && session && /\b(perdon|quise decir|en realidad|no eran|no son)\b/.test(t) && /\bseries?\b/.test(t)) {
+    const count = Number(wordsToDigits(text).match(/\b\d+\b/)?.[0]);
+    const ex = session.exercises.find((exercise) => exercise.id === state.pending?.sessionExerciseId);
+    if (!ex || !Number.isInteger(count) || count < ex.sets.length || count < 1 || count > 12)
+      return { reply: "Dale, ¿cuántas series querés hacer en total?", state, session };
+    const updated = await setPerformedTarget(session, ex.id, count);
+    return { reply: `Dale, corrijo: ${count} series de ${ex.exercise.name}. ¿A cuántas repeticiones apuntamos?`,
+      state: { ...state, pending: { ...state.pending, sets: count, reps: null, repsPerSet: undefined }, asking: "reps" }, session: updated };
   }
 
   if (session && /\b(otra igual|una mas igual|lo mismo|igual que la anterior|repeti la anterior)\b/.test(t)) {
@@ -269,15 +336,16 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
   }
 
   const isPerformed = reportsExercise(text);
-  const pending = state.pending && state.pendingAction === "performed" && ["exercise", "weight", "reps", "performed_sets"].includes(state.asking ?? "");
+  const pending = state.pending && ["performed", "starting"].includes(state.pendingAction ?? "") && ["exercise", "weight", "reps", "performed_sets"].includes(state.asking ?? "");
   if (!isPerformed && !isStarting && !pending) return null;
   let updated = session;
   let entry = pending && !isPerformed && !isStarting ? { ...state.pending!, missing: [...state.pending!.missing] } : null;
   let planned = false;
   const action = isStarting ? "starting" : "performed";
   if (!entry || state.asking === "exercise") {
-    const resolved = await resolvePerformed(text, session, brief.templateKey);
-    const parsed = entry ?? { transcript: text, exerciseName: null, sessionExerciseId: null, ...parsePerformed(wordsToDigits(text)), missing: [], assumed: [] } satisfies VoiceEntry;
+    const resolved = await resolvePerformed(text, session, brief.templateKey, { replaceUnstarted });
+    const parsed = entry ?? { transcript: text, exerciseName: null, sessionExerciseId: null, ...parsePerformed(wordsToDigits(text)), missing: [], assumed: [],
+      isWarmup: /\b(entrada en calor|entre en calor|calentamiento|serie de aproximacion)\b/.test(t) } satisfies VoiceEntry;
     if (!resolved) {
       if (isStarting) return null;
       return { reply: "¿Cómo se llama el ejercicio que hiciste?", state: { pending: { ...parsed, missing: ["exercise"] }, asking: "exercise", pendingAction: "performed" }, session };
@@ -292,6 +360,10 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
     const digits = wordsToDigits(text);
     const another = /\b(otra serie|una mas|segunda serie|tercera serie)\b/.test(t);
     const last = resolved.exercise.sets.at(-1);
+    if (entry.isWarmup && entry.reps === null) return {
+      reply: `¿Cuántas repeticiones hiciste en la entrada en calor de ${entry.exerciseName}?`,
+      state: { pending: entry, asking: "reps", pendingAction: "performed" }, session: updated,
+    };
     if (another && last && entry.reps === null && entry.weightKg === null) {
       const recorded = await recordPerformed(updated, resolved.exercise, 1, last.reps, last.weightKg, { estimated: true });
       const detail = resolved.exercise.exercise.modality === "cardio" ? `${last.reps} minutos` : resolved.exercise.exercise.modality === "calisthenics"
@@ -331,10 +403,20 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
   if (!updated || !ex) return null;
   const noLoad = ex.exercise.modality === "calisthenics" || ex.exercise.modality === "cardio";
   if (noLoad) entry.weightKg = 0;
-  if (entry.weightKg === null) return { reply: `¿Cuánto peso usaste en ${entry.exerciseName}?`, state: { pending: entry, asking: "weight", pendingAction: "performed" }, session: updated };
-  if (entry.reps === null) return { reply: entry.sets > 1 ? `¿Cuántas repeticiones hiciste en cada una de las ${entry.sets} series de ${entry.exerciseName}?` : `¿Cuántas ${ex.exercise.modality === "cardio" ? "minutos" : "repeticiones"} hiciste en ${entry.exerciseName}?`, state: { pending: entry, asking: "reps", pendingAction: "performed" }, session: updated };
-  const recorded = await recordPerformed(updated, ex, entry.sets, entry.reps, entry.weightKg, { repsPerSet: entry.repsPerSet });
-  const ack = `Anoté ${performedLabel(entry.exerciseName!, entry.sets, entry.reps, entry.weightKg, ex.exercise.modality, ex.exercise.equipment)}.`;
+  if (entry.weightKg === null) return { reply: state.pendingAction === "starting" ? `¿Con cuánto peso querés arrancar en ${entry.exerciseName}? (en kg)` : `¿Cuánto peso usaste en ${entry.exerciseName}?`, state: { pending: entry, asking: "weight", pendingAction: state.pendingAction === "starting" ? "starting" : "performed" }, session: updated };
+  if (entry.reps === null) return { reply: state.pendingAction === "starting" ? `¿A cuántas repeticiones apuntamos en ${entry.exerciseName}?` : entry.sets > 1 ? `¿Cuántas repeticiones hiciste en cada una de las ${entry.sets} series de ${entry.exerciseName}?` : `¿Cuántas ${ex.exercise.modality === "cardio" ? "minutos" : "repeticiones"} hiciste en ${entry.exerciseName}?`, state: { pending: entry, asking: "reps", pendingAction: state.pendingAction === "starting" ? "starting" : "performed" }, session: updated };
+  if (state.pendingAction === "starting") {
+    const planned = await setExerciseTarget(updated, ex.id, entry.reps, entry.weightKg);
+    return { reply: `Listo, dejamos ${entry.exerciseName} en ${ex.targetSets} × ${entry.reps}${noLoad ? "" : ` con ${kg(entry.weightKg)} kg`}. Todavía no anoté ninguna serie; avisame cuando hagas la primera.`, state: EMPTY_CHAT, session: planned };
+  }
+  if (!entry.isWarmup && !ex.warmupChecked) return {
+    reply: `Antes de anotar la serie, ¿hiciste entrada en calor para ${entry.exerciseName}?`,
+    state: { pending: entry, asking: "warmup_confirm", pendingAction: "performed" }, session: updated,
+  };
+  const recorded = await recordPerformed(updated, ex, entry.sets, entry.reps, entry.weightKg, { repsPerSet: entry.repsPerSet, warmup: entry.isWarmup });
+  const ack = entry.isWarmup ? `Anoté la entrada en calor de ${entry.exerciseName}. No cuenta como serie de trabajo.`
+    : `Anoté ${performedLabel(entry.exerciseName!, entry.sets, entry.reps, entry.weightKg, ex.exercise.modality, ex.exercise.equipment)}.`;
+  if (entry.isWarmup) return { reply: ack, state: EMPTY_CHAT, session: recorded };
   if (!planned && ex.targetSets === 0) return { reply: `${ack} ¿Cuántas series vas a hacer en total?`, state: { pending: entry, asking: "target_sets", pendingAction: "recorded" }, session: recorded };
   return { reply: ack, state: EMPTY_CHAT, session: recorded };
 }

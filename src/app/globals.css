@@ -555,10 +555,14 @@ body:has(.phone-app) { background: #e8edf4; }
 .training-coach-panel .bottom-nav { display:none; }
 .effort-link,.effort-skip { display:block; margin:8px auto 0; padding:7px 10px; border:0; background:transparent; color:#777970; font-size:10px; text-decoration:underline; }
 .effort-skip { color:#5c615b; }
-.warmup-toggle { display:block; margin:12px auto 0; padding:7px 10px; border:1px solid #e2e4df; border-radius:20px; background:#fff; color:#62675f; font-size:10px; }
-.warmup-toggle.active { border-color:#e45d35; background:#fff0eb; color:#a64427; font-weight:700; }
+.rest-card .rest-actions { justify-content:flex-start; gap:10px; min-height:48px; margin-top:5px; }
+.rest-card .timer-control { display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:50%; background:#fff; color:#168f59; box-shadow:0 3px 10px #168f5918; }
+.rest-card .timer-control svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+.rest-card .timer-control:disabled { opacity:.38; }
+.rest-card .timer-start { width:48px; height:48px; background:#26c876; color:#fff; }
+.rest-card .timer-skip { margin-left:auto; min-height:38px; padding:0 13px; border:1px solid #cfe8d8; border-radius:20px; background:#fff; color:#187d53; font-size:12px; }
 .entry-card.bodyweight-entry .entry-field { flex:1; }
-.rest-notification { margin-top:8px; padding:5px 0; border:0; background:transparent; color:#d6d8d1; font-size:9px; text-decoration:underline; }
+.rest-notification { margin-top:8px; padding:5px 0; border:0; background:transparent; color:#728276; font-size:11px; text-decoration:underline; }
 @media (min-width:760px) { .training-coach-launcher { right:calc((100vw - 390px)/2 - 30px); }.training-coach-panel { right:calc((100vw - 406px)/2 - 18px); } }
 
 .training-coach-launcher[aria-expanded="true"] { display:none; }

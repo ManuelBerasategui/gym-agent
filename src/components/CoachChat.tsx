@@ -38,6 +38,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const [listening, setListening] = useState(false);
   const [holding, setHolding] = useState(false);
   const [cancelingVoice, setCancelingVoice] = useState(false);
+  const [setupSelection, setSetupSelection] = useState<Array<"full" | "push" | "pull" | "legs">>([]);
   const stop = useRef<(() => void) | null>(null);
   const hold = useRef<{ stop: (cancel?: boolean) => void; at: number; x: number; y: number; cancel: boolean } | null>(null);
   const [holdHint, setHoldHint] = useState("");
@@ -246,10 +247,26 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>
           <button disabled={busy} onClick={() => void send("No")}>No</button>
         </div>}
-        {state.asking === "setup_split" && <div className={css.chips}>
-          <button disabled={busy} onClick={() => void send("Full body")}>Full body</button>
-          <button disabled={busy} onClick={() => void send("Separada por músculos")}>Separada por músculos</button>
+        {state.asking === "setup_split" && <div className={css.setupOptions}>
+          {([
+            ["full", "Full body", "Todo el cuerpo en cada entrenamiento"],
+            ["push", "Pecho, hombros y tríceps", "Grupo muscular"],
+            ["pull", "Espalda y bíceps", "Grupo muscular"],
+            ["legs", "Piernas", "Grupo muscular"],
+          ] as const).map(([key, title, detail]) => {
+            const selected = setupSelection.includes(key);
+            return <button key={key} type="button" aria-pressed={selected} className={selected ? css.setupSelected : ""} disabled={busy}
+              onClick={() => setSetupSelection((items) => key === "full" ? selected ? [] : ["full"] : selected ? items.filter((item) => item !== key) : [...items.filter((item) => item !== "full"), key])}>
+              <span className={css.setupCheck}>{selected ? "✓" : ""}</span><span><strong>{title}</strong><small>{detail}</small></span>
+            </button>;
+          })}
+          <button type="button" className={css.setupContinue} disabled={busy || !setupSelection.length} onClick={() => {
+            const labels: Record<"push" | "pull" | "legs", string> = { push: "pecho, hombros y tríceps", pull: "espalda y bíceps", legs: "piernas" };
+            const message = setupSelection.includes("full") ? "Full body" : `Rutina dividida: ${setupSelection.map((group) => labels[group as "push" | "pull" | "legs"]).join(", ")}`;
+            void send(message);
+          }}>Continuar</button>
         </div>}
+        {state.asking === "setup_extra_details" && <p className={css.setupHint}>Mantené apretado el micrófono para contármelo por audio, o escribilo acá.</p>}
         {state.asking === "setup_variety" && <div className={css.chips}>
           <button disabled={busy} onClick={() => void send("Prefiero repetir")}>Repetir estos ejercicios</button>
           <button disabled={busy} onClick={() => void send("Prefiero variar")}>Ir variando</button>
@@ -268,9 +285,13 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
             void send("Terminé bicicleta " + (state.bikeDraft?.variant === "outdoor" ? "libre" : "fija") + ", " + duration +
               (km ? ", " + km + " km" : ""), route);
           }} />}
-        {state.asking === "switch_confirm" && <div className={css.chips} aria-label="Confirmar ejercicio anterior">
-          <button disabled={busy} onClick={() => void send("Sí")}>Sí, terminé</button>
-          <button disabled={busy} onClick={() => void send("No")}>No, dejé series pendientes</button>
+        {state.asking === "switch_schedule" && <div className={css.chips} aria-label="Decidir qué hacer con el ejercicio pendiente">
+          <button disabled={busy} onClick={() => void send("Después")}>Después</button>
+          <button disabled={busy} onClick={() => void send("No, hoy no")}>No, hoy no</button>
+        </div>}
+        {state.asking === "warmup_confirm" && <div className={css.chips} aria-label="Confirmar entrada en calor">
+          <button disabled={busy} onClick={() => void send("Sí")}>Sí, hice</button>
+          <button disabled={busy} onClick={() => void send("No")}>No, todavía no</button>
         </div>}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
         {!onClose && session && (onViewRoutine || onStartTraining) && <button className={css.viewRoutine} onClick={onViewRoutine ?? onStartTraining}>

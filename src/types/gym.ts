@@ -42,6 +42,8 @@ export type SessionExercise = {
   exercise: Exercise;
   targetSets: number; // 0 = todavía no se indicó el objetivo de series
   stoppedEarly?: boolean;
+  warmupDone?: boolean;
+  warmupChecked?: boolean;
   targetReps: number;
   targetWeightKg: number; // peso sugerido para la próxima serie
   restSeconds: number;
@@ -137,6 +139,7 @@ export type TemplateKey = "push" | "pull" | "legs" | "full";
 export type ActivityKind = "bike_outdoor" | "bike_fixed" | "cardio" | "calisthenics";
 export type TrainingDay = { kind: "gym"; key: TemplateKey } | { kind: "activity"; activity: ActivityKind };
 export type ActivityHabit = { activity: ActivityKind; time: string };
+export type ScheduledRoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number; modality?: string; equipment?: string };
 
 /** Un ejercicio de una rutina guardada. weightKg null = todavía no sabemos con cuánto. */
 export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null; modality?: TrainingMode; equipment?: string };
@@ -161,6 +164,7 @@ export type UserPrefs = {
   activityHabits: Partial<Record<DayKey, ActivityHabit>>;
   trainingOverrides: Record<string, TrainingDay | null>;
   trainingExtras: Partial<Record<DayKey, ("cardio" | "calisthenics")[]>>;
+  trainingExtraItems: Partial<Record<DayKey, ScheduledRoutineItem[]>>;
   notificationsEnabled: boolean;
   notifyTime: string; // "18:00"
 };
@@ -272,11 +276,11 @@ export type BikeDraft = {
 
 export type ChatState = {
   bikeDraft?: BikeDraft;
-  routineSetup?: { gym?: boolean; split?: "full" | "split"; extras?: ("cardio" | "calisthenics")[] };
+  routineSetup?: { gym?: boolean; split?: "full" | "split"; groups?: TemplateKey[]; extras?: ("cardio" | "calisthenics")[]; extraDraft?: { exerciseIds: string[]; daysPerWeek?: number } };
   bikeRepeat?: { day: DayKey; time: string; activity: "bike_outdoor" | "bike_fixed" };
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_schedule" | "warmup_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   switchDraft?: { text: string; fromExerciseId: string };
   pendingAction?: "performed" | "starting" | "recorded";
   resetRoutineKey?: TemplateKey;

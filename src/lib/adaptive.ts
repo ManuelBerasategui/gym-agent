@@ -6,7 +6,8 @@ export const plainExercise = (s: string) => s.toLowerCase().normalize("NFD").rep
 export function reportsExercise(text: string): boolean {
   const t = plainExercise(text);
   return /\b(hice|termine|complete|acabe|meti|levante|llevo|corri|camine|pedalee|nade|ya fueron|acabo de hacer|acabo de terminar)\b/.test(t)
-    || /\b(recien|ya)\s+(?:lo\s+)?(?:termino|hago|completo|acabo)\b/.test(t);
+    || /\b(recien|ya)\s+(?:lo\s+)?(?:termino|hago|completo|acabo)\b/.test(t)
+    || /\b(?:entre|entr[eé])\s+en\s+calor\b|\bentrada en calor\b|\bcalentamiento\b|\bserie de aproximacion\b/.test(t);
 }
 
 function distance(a: string, b: string): number {
@@ -27,6 +28,7 @@ export function matchCatalog(text: string, catalog: Exercise[]): Exercise | null
     const name = plainExercise(exercise.name);
     const extra = name === "elevaciones laterales" ? ["vuelos laterales", "vuelo lateral", "elevacion lateral"]
       : name === "press banca" ? ["press plano", "banco plano", "press de banca"]
+      : name === "sentadilla" ? ["squat", "sentadillas"]
       : name === "correr" ? ["corri", "trote", "running"] : [];
     for (const alias of [exercise.name, ...(exercise.aliases ?? []), ...extra]) {
       const parts = plainExercise(alias).split(" ");

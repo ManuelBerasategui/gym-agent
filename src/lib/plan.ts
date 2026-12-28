@@ -20,7 +20,7 @@ export const TEMPLATES: Record<TemplateKey, { title: string; exercises: string[]
     exercises: ["Sentadilla", "Prensa", "Peso muerto rumano", "Curl femoral", "Elevación de gemelos"],
   },
   full: {
-    title: "Cuerpo completo",
+    title: "Full body",
     exercises: ["Prensa", "Press de pecho en máquina", "Jalón al pecho", "Press de hombros en máquina", "Curl femoral"],
   },
 };
@@ -43,6 +43,7 @@ const toPrefs = (r: any): UserPrefs => ({
   activityHabits: r.activity_habits ?? {},
   trainingOverrides: r.training_overrides ?? {},
   trainingExtras: r.training_extras ?? {},
+  trainingExtraItems: r.training_extra_items ?? {},
   notificationsEnabled: r.notifications_enabled,
   notifyTime: r.notify_time,
   profile: {
@@ -72,6 +73,7 @@ export async function setPrefs(patch: {
   activityHabits?: UserPrefs["activityHabits"];
   trainingOverrides?: UserPrefs["trainingOverrides"];
   trainingExtras?: UserPrefs["trainingExtras"];
+  trainingExtraItems?: UserPrefs["trainingExtraItems"];
   routineVariety?: UserPrefs["routineVariety"];
   notificationsEnabled?: boolean;
   notifyTime?: string;
@@ -83,6 +85,7 @@ export async function setPrefs(patch: {
     activity_habits: patch.activityHabits ?? current.activityHabits,
     training_overrides: patch.trainingOverrides ?? current.trainingOverrides,
     training_extras: patch.trainingExtras ?? current.trainingExtras,
+    training_extra_items: patch.trainingExtraItems ?? current.trainingExtraItems,
     routine_variety: patch.routineVariety ?? current.routineVariety,
     notifications_enabled: patch.notificationsEnabled ?? current.notificationsEnabled,
     notify_time: patch.notifyTime ?? current.notifyTime,
@@ -142,7 +145,9 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   const scheduled = templateOverride ? { kind: "gym" as const, key: templateOverride } : dayPlan(prefs, date);
   const key = scheduled?.kind === "gym" ? scheduled.key : null;
   if (scheduled?.kind === "activity") {
-    const title = scheduled.activity === "bike_outdoor" ? "Bicicleta al aire libre" : scheduled.activity === "bike_fixed" ? "Bicicleta fija" : scheduled.activity === "calisthenics" ? "Calistenia" : "Cardio";
+    const baseTitle = scheduled.activity === "bike_outdoor" ? "Bicicleta al aire libre" : scheduled.activity === "bike_fixed" ? "Bicicleta fija" : scheduled.activity === "calisthenics" ? "Calistenia" : "Cardio";
+    const extraNames = (prefs.trainingExtraItems[todayKey()] ?? []).map((item) => item.name);
+    const title = baseTitle + (extraNames.length ? ` + ${extraNames.join(" y ")}` : "");
     return { date, templateKey: null, activity: scheduled.activity, isRestDay: false, title,
       notificationTitle: `Hoy toca ${title.toLowerCase()}`, notificationBody: "Dale, movete a tu ritmo y contame cómo te fue.",
       headline: `Hoy toca ${title.toLowerCase()}. Arrancá cuando quieras.`, suggestions: [] };
@@ -158,7 +163,10 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   }
   const routine = await getRoutine(key);
   const addedModes = prefs.trainingExtras[todayKey()] ?? [];
-  const tpl = { title: routine.title + (addedModes.length ? ` + ${addedModes.map((mode) => mode === "cardio" ? "cardio" : "calistenia").join(" y ")}` : "") };
+  const extraItems = prefs.trainingExtraItems[todayKey()] ?? [];
+  const extraNames = extraItems.map((item) => item.name);
+  const extraTitle = [...addedModes.map((mode) => mode === "cardio" ? "cardio" : "calistenia"), ...extraNames].join(" y ");
+  const tpl = { title: routine.title + (extraTitle ? ` + ${extraTitle}` : "") };
   const history = await loadPrevious("");
   const { data: prior } = await supabase.from("sessions")
     .select("session_exercises(exercise_id,target_sets,stopped_early,sets(is_warmup))")
@@ -233,9 +241,17 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
   if (existing) return existing;
   const brief = await getDailyBrief(templateKey);
   if (brief.activity) {
-    const names = brief.activity === "bike_outdoor" ? ["Bicicleta al aire libre"] : brief.activity === "bike_fixed" ? ["Bicicleta fija"] : brief.activity === "cardio" ? ["Correr"] : ["Flexiones de brazos", "Dominadas", "Elevación de piernas"];
-    const { data: activities, error: activityError } = await supabase.from("exercises").select("id, rest_seconds, default_sets, default_reps, default_weight_kg").in("name", names);
-    if (activityError || !activities?.length) throw new Error(activityError?.message ?? "No encontré la actividad en el catálogo.");
+    const prefs = await getPrefs();
+    const customExtras = prefs.trainingExtraItems[todayKey()] ?? [];
+    const names = brief.activity === "bike_outdoor" ? ["Bicicleta al aire libre"] : brief.activity === "bike_fixed" ? ["Bicicleta fija"]
+      : customExtras.length ? [] : brief.activity === "cardio" ? ["Correr"] : ["Flexiones de brazos", "Dominadas", "Elevación de piernas"];
+    const [{ data: activities, error: activityError }, { data: customCatalog, error: customError }] = await Promise.all([
+      names.length ? supabase.from("exercises").select("id, rest_seconds, default_sets, default_reps, default_weight_kg").in("name", names)
+        : Promise.resolve({ data: [], error: null } as any),
+      customExtras.length ? supabase.from("exercises").select("id, rest_seconds").in("id", customExtras.map((item) => item.exerciseId))
+        : Promise.resolve({ data: [], error: null } as any),
+    ]);
+    if (activityError || customError || (names.length && !activities?.length)) throw new Error(activityError?.message ?? customError?.message ?? "No encontré la actividad en el catálogo.");
     const { data: activitySession, error: sessionError } = await supabase.from("sessions").insert({ user_id: uid, title: brief.title }).select("id").single();
     if (sessionError || !activitySession) throw new Error(sessionError?.message ?? "No pude iniciar la actividad.");
     const entries = names.map((name, index) => {
@@ -243,7 +259,11 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
       return { session_id: activitySession.id, user_id: uid, exercise_id: exercise.id, position: index + 1,
         target_sets: exercise.default_sets, target_reps: exercise.default_reps, target_weight_kg: Number(exercise.default_weight_kg), rest_seconds: exercise.rest_seconds };
     }).filter((item) => item.exercise_id);
-    const { error: entriesError } = await supabase.from("session_exercises").insert(entries);
+    const customRows = customExtras.map((item, index) => ({ session_id: activitySession.id, user_id: uid,
+      exercise_id: item.exerciseId, position: entries.length + index + 1, target_sets: item.sets,
+      target_reps: item.reps, target_weight_kg: item.weightKg,
+      rest_seconds: customCatalog?.find((exercise: any) => exercise.id === item.exerciseId)?.rest_seconds ?? 60 }));
+    const { error: entriesError } = await supabase.from("session_exercises").insert([...entries, ...customRows]);
     if (entriesError) throw new Error(entriesError.message);
     return loadSession(activitySession.id);
   }
@@ -262,6 +282,7 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
   if (iErr) throw new Error(iErr.message);
   const prefs = await getPrefs();
   const extraModes = prefs.trainingExtras[todayKey()] ?? [];
+  const customExtras = prefs.trainingExtraItems[todayKey()] ?? [];
   if (extraModes.length) {
     const extraNames = [...(extraModes.includes("cardio") ? ["Correr"] : []), ...(extraModes.includes("calisthenics") ? ["Flexiones de brazos", "Dominadas"] : [])];
     const { data: extraExercises, error: extraError } = await supabase.from("exercises").select("id, name, rest_seconds, default_sets, default_reps, default_weight_kg").in("name", extraNames);
@@ -270,6 +291,18 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
       exercise_id: exercise.id, position: routine.items.length + index + 1, target_sets: exercise.default_sets,
       target_reps: exercise.default_reps, target_weight_kg: Number(exercise.default_weight_kg), rest_seconds: exercise.rest_seconds }));
     if (extraRows.length) { const { error } = await supabase.from("session_exercises").insert(extraRows); if (error) throw new Error(error.message); }
+  }
+  if (customExtras.length) {
+    const { data: extraExercises, error } = await supabase.from("exercises").select("id, rest_seconds")
+      .in("id", customExtras.map((item) => item.exerciseId));
+    if (error) throw new Error(error.message);
+    const defaultExtraCount = (extraModes.includes("cardio") ? 1 : 0) + (extraModes.includes("calisthenics") ? 2 : 0);
+    const extraRows = customExtras.map((item, index) => ({ session_id: s.id, user_id: uid,
+      exercise_id: item.exerciseId, position: routine.items.length + defaultExtraCount + index + 1,
+      target_sets: item.sets, target_reps: item.reps, target_weight_kg: item.weightKg,
+      rest_seconds: extraExercises?.find((exercise: any) => exercise.id === item.exerciseId)?.rest_seconds ?? 60 }));
+    const { error: insertError } = await supabase.from("session_exercises").insert(extraRows);
+    if (insertError) throw new Error(insertError.message);
   }
   return loadSession(s.id);
 }

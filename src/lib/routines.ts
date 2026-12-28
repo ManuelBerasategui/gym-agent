@@ -139,7 +139,7 @@ export async function getRoutine(key: TemplateKey): Promise<Routine> {
     const items = own.items as RoutineItem[];
     const { data: exerciseRows } = await supabase.from("exercises").select("id,modality,equipment").in("id", items.map((item) => item.exerciseId));
     const metadata = new Map((exerciseRows ?? []).map((exercise: any) => [exercise.id, exercise]));
-    return { key, title: own.title, items: items.map((item) => ({ ...item, modality: item.modality ?? metadata.get(item.exerciseId)?.modality ?? "weights", equipment: item.equipment ?? metadata.get(item.exerciseId)?.equipment })), custom: true, days };
+    return { key, title: key === "full" ? "Full body" : own.title, items: items.map((item) => ({ ...item, modality: item.modality ?? metadata.get(item.exerciseId)?.modality ?? "weights", equipment: item.equipment ?? metadata.get(item.exerciseId)?.equipment })), custom: true, days };
   }
   const { data: exs } = await supabase.from("exercises").select("*").in("name", TEMPLATES[key].exercises);
   const items = TEMPLATES[key].exercises.map((n) => (exs ?? []).find((e: any) => e.name === n)).filter(Boolean)

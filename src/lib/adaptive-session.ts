@@ -13,7 +13,7 @@ export async function findReportedExercise(text: string): Promise<Exercise | nul
   return matchCatalog(text, exercises);
 }
 
-export async function resolvePerformed(text: string, session: Session | null, preferred?: TemplateKey | null): Promise<{ session: Session; exercise: SessionExercise; planned: boolean } | null> {
+export async function resolvePerformed(text: string, session: Session | null, preferred?: TemplateKey | null, options: { replaceUnstarted?: boolean } = {}): Promise<{ session: Session; exercise: SessionExercise; planned: boolean } | null> {
   const uid = await ensureAuth();
   const [incoming, { data: routines, error: routineError }] = await Promise.all([
     findReportedExercise(text), supabase.from("user_routines").select("key,items").eq("user_id", uid),
@@ -48,7 +48,7 @@ export async function resolvePerformed(text: string, session: Session | null, pr
       : { data: [], error: null };
     if (loggedError) throw new Error(loggedError.message);
     const protectedIds = new Set((logged ?? []).map((r) => r.session_exercise_id));
-    const replace = replacementFor(incoming, session!.exercises, protectedIds);
+    const replace = options.replaceUnstarted === false ? null : replacementFor(incoming, session!.exercises, protectedIds);
     if (replace) {
       // Solo reemplazamos una fila sin series. La rutina general queda intacta.
       const { error } = await supabase.from("session_exercises").update(values).eq("id", replace.id).eq("session_id", sid!);
@@ -72,17 +72,25 @@ export async function resolvePerformed(text: string, session: Session | null, pr
   return { session: updated, exercise: updated.exercises.find((e) => e.id === id)!, planned };
 }
 
-export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean } = {}): Promise<Session> {
+export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean; warmup?: boolean } = {}): Promise<Session> {
   const uid = await ensureAuth();
   const base = exercise.sets.length;
   const { error } = await supabase.from("sets").insert(Array.from({ length: sets }, (_, i) => ({
     user_id: uid, session_exercise_id: exercise.id, set_number: base + i + 1, reps: options.repsPerSet?.[i] ?? reps,
-    is_estimated: options.estimated ?? false,
+    is_estimated: options.estimated ?? false, is_warmup: options.warmup ?? false,
     weight_kg: exercise.exercise.modality === "calisthenics" || exercise.exercise.modality === "cardio" ? 0 : weightKg,
   })));
   if (error) throw new Error(error.message);
-  const { error: updateError } = await supabase.from("session_exercises").update({ target_weight_kg: weightKg, target_reps: reps }).eq("id", exercise.id);
+  const { error: updateError } = await supabase.from("session_exercises").update({
+    ...(options.warmup ? { warmup_checked: true, warmup_done: true } : { target_weight_kg: weightKg, target_reps: reps }),
+  }).eq("id", exercise.id);
   if (updateError) throw new Error(updateError.message);
+  return loadSession(session.id);
+}
+
+export async function setWarmupDone(session: Session, id: string, done: boolean): Promise<Session> {
+  const { error } = await supabase.from("session_exercises").update({ warmup_checked: true, warmup_done: done }).eq("id", id).eq("session_id", session.id);
+  if (error) throw new Error(error.message);
   return loadSession(session.id);
 }
 
@@ -106,6 +114,14 @@ export async function setPerformedTarget(session: Session, id: string, count: nu
   const exercise = session.exercises.find((e) => e.id === id);
   if (!exercise || count < exercise.sets.length || count < 1 || count > 12) throw new Error("La cantidad debe incluir las series que ya hiciste (máximo 12).");
   const { error } = await supabase.from("session_exercises").update({ target_sets: count }).eq("id", id);
+  if (error) throw new Error(error.message);
+  return loadSession(session.id);
+}
+
+export async function setExerciseTarget(session: Session, id: string, reps: number, weightKg: number): Promise<Session> {
+  if (reps < 1 || reps > 100 || weightKg < 0) throw new Error("Revisá las repeticiones y el peso objetivo.");
+  const { error } = await supabase.from("session_exercises").update({ target_reps: reps, target_weight_kg: weightKg })
+    .eq("id", id).eq("session_id", session.id);
   if (error) throw new Error(error.message);
   return loadSession(session.id);
 }
