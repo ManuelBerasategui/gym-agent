@@ -280,7 +280,7 @@ export type ChatState = {
   bikeRepeat?: { day: DayKey; time: string; activity: "bike_outdoor" | "bike_fixed" };
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "gym_today" | "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_cardio_choice" | "setup_schedule" | "setup_exercise_choice" | "setup_routine_details" | "setup_existing_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "exercise_variant" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_schedule" | "switch_count" | "switch_details" | "warmup_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "gym_today" | "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_cardio_frequency" | "setup_cardio_choice" | "setup_schedule" | "setup_exercise_choice" | "setup_routine_details" | "setup_existing_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "exercise_variant" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_schedule" | "switch_count" | "switch_details" | "warmup_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   switchDraft?: { text: string; fromExerciseId: string; sets?: number };
   pendingAction?: "performed" | "starting" | "recorded";
   resetRoutineKey?: TemplateKey;

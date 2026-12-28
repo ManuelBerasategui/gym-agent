@@ -78,7 +78,7 @@ async function finishRoutineSetup(state: ChatState, ctx: ChatContext): Promise<C
       ...(setup.extras.includes("calisthenics") ? ["Flexiones de brazos", "Fondos en paralelas", "Dominadas"] : []),
     ];
     const found = await Promise.all(names.map((name) => findReportedExercise(name)));
-    setup.extraDraft = { exerciseIds: found.filter((item): item is NonNullable<typeof item> => Boolean(item)).map((item) => item.id), daysPerWeek: setup.extras.includes("cardio") ? 2 : 1 };
+    setup.extraDraft = { exerciseIds: found.filter((item): item is NonNullable<typeof item> => Boolean(item)).map((item) => item.id), daysPerWeek: setup.extraDraft?.daysPerWeek ?? (setup.extras.includes("cardio") ? 2 : 1) };
   }
   if (setup.extraDraft?.exerciseIds.length) {
     const { data, error } = await supabase.from("exercises").select("id,name,default_sets,default_reps,default_weight_kg,modality,equipment")
@@ -92,8 +92,14 @@ async function finishRoutineSetup(state: ChatState, ctx: ChatContext): Promise<C
     const gymDays = setup.gym ? days : [];
     const freeDays = WEEK_KEYS.filter((day) => !gymDays.includes(day));
     const requestedExtraDays = setup.extraDraft.daysPerWeek ?? 1;
-    const extraDays = setup.weeklyDays === 0 ? gymDays.slice(0, requestedExtraDays)
-      : setup.gym ? freeDays.slice(0, Math.min(freeDays.length, requestedExtraDays)) : setupDays(requestedExtraDays);
+    let extraDays: DayKey[];
+    if (setup.weeklyDays === 0) extraDays = gymDays.slice(0, requestedExtraDays);
+    else if (setup.gym && setup.extras?.includes("cardio")) {
+      const targetTotalDays = setup.weeklyDays ?? gymDays.length + requestedExtraDays;
+      const newDaysNeeded = Math.max(0, targetTotalDays - gymDays.length);
+      const addedDays = freeDays.slice(0, Math.min(freeDays.length, newDaysNeeded, requestedExtraDays));
+      extraDays = [...addedDays, ...gymDays.slice(0, Math.max(0, requestedExtraDays - addedDays.length))];
+    } else extraDays = setup.gym ? freeDays.slice(0, Math.min(freeDays.length, requestedExtraDays)) : setupDays(requestedExtraDays);
     extraScheduledDays = extraDays;
     for (const day of extraDays) extraItems[day] = items;
   }
@@ -166,12 +172,16 @@ async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext
   if (dictated?.[1]) return routineSetupTurn(dictated[1], { ...state, asking: "setup_existing_details", routineSetup: { mode: "existing", gym: true } }, ctx);
   if (state.asking === "setup_cardio_choice") {
     const next = { ...setup, cardioType: /^(si|si|bicicleta|dale|cambiar|si bicicleta)$/.test(t) || /bicicleta/.test(t) ? "bike" as const : "run" as const };
-    const prefs = await getPrefs();
-    if (next.extras?.includes("calisthenics") && (prefs.profile.daysPerWeek ?? 3) <= 3) return {
-      reply: "Con gimnasio, cardio y calistenia, te sugiero repartirlo en 5 días para no amontonar todo. ¿Te sirve?",
-      state: { ...state, asking: "setup_schedule", routineSetup: next }, session: ctx.session,
-    };
     return finishRoutineSetup({ ...state, routineSetup: next }, ctx);
+  }
+  if (state.asking === "setup_cardio_frequency") {
+    const count = /\b(dos|2)\b/.test(t) ? 2 : /\b(uno|una|1)\b/.test(t) ? 1 : null;
+    if (!count) return { reply: "Elegí uno o dos días de cardio por semana.", state, session: ctx.session };
+    const prefs = await getPrefs();
+    const baseDays = prefs.profile.daysPerWeek ?? 3;
+    const weeklyDays = count === 2 ? Math.max(5, baseDays) : baseDays + 1;
+    return { reply: `Dale, sumo cardio ${count === 1 ? "un" : "dos"} día${count === 1 ? "" : "s"}. ¿Preferís salir a correr o andar en bicicleta?`,
+      state: { ...state, asking: "setup_cardio_choice", routineSetup: { ...setup, weeklyDays, extraDraft: { exerciseIds: [], daysPerWeek: count } } }, session: ctx.session };
   }
   if (state.asking === "setup_schedule") {
     const accepted = /^(si|dale|me sirve|si me sirve|vamos|ok|perfecto)$/.test(t);
@@ -210,8 +220,8 @@ async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext
       ...(/\b(calisthenia|calisthenics|lagartija|flexion|dominada)\b/.test(t) ? ["calisthenics" as const] : []),
     ];
     if (extras.includes("cardio")) return {
-      reply: "Te propongo salir a correr dos días por semana. ¿Preferís cambiarlo por bicicleta?",
-      state: { ...state, asking: "setup_cardio_choice", routineSetup: { ...setup, extras } }, session: ctx.session,
+      reply: "¿Querés hacer cardio uno o dos días por semana?",
+      state: { ...state, asking: "setup_cardio_frequency", routineSetup: { ...setup, extras } }, session: ctx.session,
     };
     if (extras.includes("calisthenics")) {
       const next = { ...state, routineSetup: { ...setup, extras } };
@@ -390,6 +400,16 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
       reply: `¿Cuántas series hiciste de ${previous.exercise.name}?`,
       state: { ...state, asking: "switch_count" }, session,
     };
+    if (skip && previous && previous.sets.length === 0 && session.exercises.every((exercise) => exercise.sets.length === 0)) {
+      const incoming = await findReportedExercise(state.switchDraft.text);
+      const incomingGroup = detectGroup(state.switchDraft.text) ?? (incoming ? detectGroup(incoming.muscleGroup) : null);
+      const currentGroup = detectGroup(previous.exercise.muscleGroup);
+      if (incomingGroup && incomingGroup !== currentGroup) {
+        const changed = await routineToToday(incomingGroup);
+        const first = currentSessionExercise(changed);
+        return { reply: `Dale, interpreto que hoy hacés ${GROUP_NAMES[incomingGroup]}. Cambié solo el entrenamiento de hoy; tu plan de la semana queda igual. Empezamos con ${first?.exercise.name ?? "el primer ejercicio"}.`, state: EMPTY_CHAT, session: changed };
+      }
+    }
     const updated = completed ? await finishForSwitch(session, state.switchDraft.fromExerciseId, true) : await finishForSwitch(session, state.switchDraft.fromExerciseId, false);
     const next = await adaptiveTurn(state.switchDraft.text, EMPTY_CHAT, { ...ctx, session: updated }, true, false);
     return next ? { ...next, reply: `${completed ? `Listo, completé ${previous?.exercise.name} con los datos de la última serie. ` : `Dale, dejo ${previous?.exercise.name} pendiente para otro día. `}${next.reply}` } :
@@ -400,13 +420,14 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
     if (bike) return bike;
   }
   const performed = reportsExercise(text);
-  const isStarting = /\b(estoy haciendo|voy haciendo|voy a hacer|ahora hago|hoy hago|arranco con|empiezo con|estoy con)\b/.test(t);
+  const isStarting = /\b(estoy haciendo|voy haciendo|voy a hacer|ahora hago|hoy hago|arranco con|empiezo con|estoy con|hago)\b/.test(t);
   const current = currentSessionExercise(session);
   const needsInclineVariant = /\bpress inclinado\b/.test(t) && !/\b(barra|mancuernas?)\b/.test(t);
   const switchesActivity = /\b(bici(cleta)?|correr|trote|caminar|nadar|cardio)\b/.test(t) && current?.exercise.modality !== "cardio";
   if (!confirmedSwitch && (performed || isStarting) && session && current && (current.targetSets > current.sets.length || (current.targetSets === 0 && current.sets.length > 0))) {
     const incoming = await findReportedExercise(text);
-    if ((incoming && incoming.id !== current.exercise.id) || switchesActivity || (needsInclineVariant && !/press inclinado/.test(plainExercise(current.exercise.name)))) {
+    const canReorderFullBody = brief.templateKey === "full" && isStarting && Boolean(incoming);
+    if (!canReorderFullBody && ((incoming && incoming.id !== current.exercise.id) || switchesActivity || (needsInclineVariant && !/press inclinado/.test(plainExercise(current.exercise.name))))) {
       return { reply: `Estabas haciendo ${current.exercise.name}. ¿Terminaste las ${current.targetSets || ""} series?`, state: { ...EMPTY_CHAT, asking: "switch_schedule",
         switchDraft: { text, fromExerciseId: current.id } }, session };
     }

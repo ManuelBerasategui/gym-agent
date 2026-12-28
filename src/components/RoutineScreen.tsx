@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { setPrefs } from "@/lib/plan";
+import { getPrefs, setPrefs } from "@/lib/plan";
 import { getRoutines, parseRoutine, routineLine, saveRoutine } from "@/lib/routines";
-import type { DayKey, Routine, Session, TemplateKey, TrainingMode } from "@/types/gym";
+import type { DayKey, Routine, ScheduledRoutineItem, Session, TemplateKey, TrainingMode } from "@/types/gym";
 import css from "./Structure.module.css";
 
 const WEEK: [DayKey, string][] = [["mon", "L"], ["tue", "M"], ["wed", "M"], ["thu", "J"], ["fri", "V"], ["sat", "S"], ["sun", "D"]];
@@ -12,12 +12,16 @@ const toText = (r: Routine) => r.items.map((i) => i.modality === "cardio" ? `${i
 /** Mi rutina: lo que hacés cada día, por escrito, como en el papel del gimnasio. Se edita escribiendo. */
 export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["weights"] }: { onCoach?: () => void; todaySession?: Session | null; allowedModes?: TrainingMode[] }) {
   const [routines, setRoutines] = useState<Routine[] | null>(null);
+  const [plannedExtras, setPlannedExtras] = useState<Partial<Record<DayKey, ScheduledRoutineItem[]>>>({});
   const [editing, setEditing] = useState<TemplateKey | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { getRoutines().then(setRoutines).catch(() => setError("No pudimos cargar tu rutina.")); }, []);
+  useEffect(() => {
+    void Promise.all([getRoutines(), getPrefs()]).then(([saved, prefs]) => { setRoutines(saved); setPlannedExtras(prefs.trainingExtraItems); })
+      .catch(() => setError("No pudimos cargar tu rutina."));
+  }, []);
 
   async function save(key: TemplateKey) {
     const items = parseRoutine(draft);
@@ -48,6 +52,17 @@ export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["
   const filtered = routines.map((routine) => ({ ...routine, items: routine.items.filter((item) => allowedModes.includes(item.modality ?? "weights")) })).filter((routine) => routine.items.length);
   const mine = filtered.filter((r) => (r.custom || r.days.length) && r.title !== todaySession?.title).sort((a, b) => Number(b.custom) - Number(a.custom));
   const others = filtered.filter((r) => !mine.includes(r));
+  const extraCards = WEEK.flatMap(([day]) => {
+    const items = plannedExtras[day];
+    if (!items?.length) return [];
+    const label = { mon: "Lunes", tue: "Martes", wed: "Miércoles", thu: "Jueves", fri: "Viernes", sat: "Sábado", sun: "Domingo" }[day];
+    return [<article className={`${css.block} ${css.routineCard}`} key={`activities-${day}`}>
+      <div className={css.blockHead}><h3>{label} · actividades</h3></div>
+      <ol className={css.routineItems}>{items.map((item) => <li key={`${day}-${item.exerciseId}`}>
+        <strong>{item.name}</strong><span>{item.modality === "cardio" ? `${item.reps} min` : item.modality === "calisthenics" ? `${item.sets} × ${item.reps} · peso corporal` : `${item.sets} × ${item.reps}${item.weightKg ? ` · ${String(item.weightKg).replace(".", ",")} kg` : ""}`}</span>
+      </li>)}</ol>
+    </article>];
+  });
 
   const card = (r: Routine) => <article key={r.key} className={`${css.block} ${css.routineCard}`}>
     <div className={css.blockHead}><h3>{r.title}</h3>{editing !== r.key && <button onClick={() => { setEditing(r.key); setDraft(toText(r)); setError(""); }}>Editar</button>}</div>
@@ -66,6 +81,7 @@ export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["
 
   return <section className={css.routineList}>
     {todayCard}
+    {extraCards}
     <button className={`${css.block} ${css.routineCoach}`} onClick={onCoach}>
       <strong>¿Ya tenés tu rutina?</strong>
       <span>{allowedModes.includes("weights") ? "Contásela al coach por voz: “Mañana piernas: sentadilla 4x8 con 80, prensa 4x12…”. Él la guarda acá." : "Contale al coach si querés una actividad de cardio o calistenia. La deja lista para hoy."}</span>

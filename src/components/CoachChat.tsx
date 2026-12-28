@@ -271,9 +271,13 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           })}
           <button type="button" className={css.setupContinue} disabled={busy} onClick={() => void send(extraSelection.length ? extraSelection.join(" y ") : "Ninguno")}>Continuar</button>
         </div>}
+        {state.asking === "setup_cardio_frequency" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("1 día")}>1 día</button>
+          <button disabled={busy} onClick={() => void send("2 días")}>2 días</button>
+        </div>}
         {state.asking === "setup_cardio_choice" && <div className={css.chips}>
-          <button disabled={busy} onClick={() => void send("Sí, bicicleta")}>Sí, bicicleta</button>
-          <button disabled={busy} onClick={() => void send("No, correr")}>No, correr</button>
+          <button disabled={busy} onClick={() => void send("Correr")}>Correr</button>
+          <button disabled={busy} onClick={() => void send("Bicicleta")}>Bicicleta</button>
         </div>}
         {state.asking === "setup_schedule" && <div className={css.chips}>
           <button disabled={busy} onClick={() => void send("Sí, me sirve")}>Sí, me sirve</button>

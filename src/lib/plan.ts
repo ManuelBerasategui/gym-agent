@@ -147,7 +147,7 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   if (scheduled?.kind === "activity") {
     const baseTitle = scheduled.activity === "bike_outdoor" ? "Bicicleta al aire libre" : scheduled.activity === "bike_fixed" ? "Bicicleta fija" : scheduled.activity === "calisthenics" ? "Calistenia" : "Cardio";
     const extraNames = (prefs.trainingExtraItems[todayKey()] ?? []).map((item) => item.name);
-    const title = baseTitle + (extraNames.length ? ` + ${extraNames.join(" y ")}` : "");
+    const title = extraNames.length ? extraNames.join(" y ") : baseTitle;
     return { date, templateKey: null, activity: scheduled.activity, isRestDay: false, title,
       notificationTitle: "¿Vas a entrenar hoy?", notificationBody: `Hoy tenías ${title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`,
       headline: `Hoy toca ${title.toLowerCase()}. Arrancá cuando quieras.`, suggestions: [] };
