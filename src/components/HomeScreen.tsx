@@ -55,7 +55,7 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
     : !session && !hasPlan ? { kicker: "PRIMER PASO", title: "Todavía no cargaste una rutina.", copy: "Contale al coach cuántos días querés entrenar y qué actividades te gustan. Te ayuda a armarla.", action: { label: "Armar mi rutina", run: onLoadRoutine } }
     : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: { label: "Ver mi rutina", run: () => onNavigate("routine") } }
     : session ? { kicker: "HOY TOCA", title: session.title, copy: done ? `Llevás ${done} de ${total} series.` : boot.brief.headline, action: { label: done ? "Seguir entrenando" : "Empezar entrenamiento", run: onTrain } }
-    : { kicker: "HOY TOCA", title: boot.brief.title, copy: boot.brief.headline, action: { label: busy ? "Cargando…" : boot.brief.activity ? "Empezar actividad" : "Armar mi rutina", run: onLoadRoutine } };
+    : { kicker: "PLAN DE HOY", title: boot.brief.title, copy: "Confirmá con el coach si vas a entrenar y arrancamos desde ahí.", action: { label: busy ? "Cargando…" : "Hablar con el coach", run: () => onNavigate("coach") } };
   if (!boot.doneToday && !session && !boot.prefs.profile.trainingModes?.includes("weights")) {
     today.kicker = "TU ENTRENAMIENTO";
     today.title = "Elegí cómo querés moverte.";

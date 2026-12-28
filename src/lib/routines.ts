@@ -12,6 +12,28 @@ export const ROUTINE_KEYS: TemplateKey[] = ["push", "pull", "legs", "full"];
 const DAYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 export const DAY_NAMES: Record<DayKey, string> = { mon: "lunes", tue: "martes", wed: "miércoles", thu: "jueves", fri: "viernes", sat: "sábado", sun: "domingo" };
 
+const FULL_BODY_VARIANTS = [
+  ["Sentadilla", "Press banca", "Jalón al pecho", "Press militar", "Curl femoral", "Curl de bíceps"],
+  ["Prensa", "Press inclinado con mancuernas", "Remo sentado", "Elevaciones laterales", "Peso muerto rumano", "Tríceps en polea"],
+  ["Sentadilla", "Press de pecho en máquina", "Remo con mancuerna", "Press de hombros en máquina", "Hip thrust", "Curl martillo"],
+];
+
+/** Base de ejercicios para alternar sesiones full body sin repetir siempre la misma selección. */
+export async function recommendedFullBodyPool(): Promise<ParsedItem[]> {
+  const names = [...new Set(FULL_BODY_VARIANTS.flat())];
+  const { data, error } = await supabase.from("exercises").select("name,default_sets,default_reps,default_weight_kg").in("name", names);
+  if (error) throw new Error(error.message);
+  const prefs = await getPrefs();
+  const strength = prefs.profile.goal === "strength", endurance = prefs.profile.goal === "endurance";
+  const sets = (prefs.profile.daysPerWeek ?? 3) <= 2 ? 4 : (prefs.profile.daysPerWeek ?? 3) >= 5 ? 2 : 3;
+  return names.flatMap((name) => {
+    const exercise = (data ?? []).find((row: any) => row.name === name) as any;
+    const compound = /(sentadilla|prensa|press|peso muerto|remo|jal[oó]n)/i.test(name);
+    const reps = strength ? compound ? 6 : 10 : endurance ? compound ? 12 : 15 : compound ? 10 : 12;
+    return exercise ? [{ name, sets, reps, weightKg: Number(exercise.default_weight_kg), known: true }] : [];
+  });
+}
+
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 const argDay = (offset = 0) => DAYS[(new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay() + offset) % 7];
 
@@ -42,7 +64,8 @@ const ALIASES: Record<string, string[]> = {
   "Elevaciones laterales": ["vuelos laterales", "elevaciones laterales", "laterales"],
   "Pájaros con mancuernas": ["pajaros", "vuelos posteriores"],
   "Dominadas asistidas": ["dominadas", "dominada"],
-  "Fondos en máquina": ["fondos"],
+  "Fondos en máquina": ["fondos en maquina", "fondos asistidos"],
+  "Fondos en paralelas": ["fondos", "fondos libres", "dips"],
   // Comunes que no están en el catálogo: si los nombra, se crean con este nombre.
   "Sillón de cuádriceps": ["sillon de cuadriceps", "sillon cuadriceps", "extension de cuadriceps", "extensiones de cuadriceps", "sillon"],
   "Hip thrust": ["hip thrust", "empuje de cadera"],
@@ -108,7 +131,7 @@ export function detectGroup(text: string, items: ParsedItem[] = []): TemplateKey
   if (/(espalda|dorsal|biceps|tiron)/.test(t)) return "pull";
   if (/(pecho|hombro|triceps|empuje)/.test(t)) return "push";
   const votes: Record<TemplateKey, number> = { push: 0, pull: 0, legs: 0, full: 0 };
-  const extra: Record<string, TemplateKey> = { "Sillón de cuádriceps": "legs", "Hip thrust": "legs", "Sentadilla búlgara": "legs", "Abductores": "legs", "Aductores": "legs", "Estocadas": "legs", "Aperturas": "push", "Face pull": "pull", "Remo con barra": "pull" };
+  const extra: Record<string, TemplateKey> = { "Sillón de cuádriceps": "legs", "Hip thrust": "legs", "Sentadilla búlgara": "legs", "Abductores": "legs", "Aductores": "legs", "Estocadas": "legs", "Aperturas": "push", "Face pull": "pull", "Remo con barra": "pull", "Fondos en paralelas": "push" };
   for (const it of items) {
     for (const k of ["push", "pull", "legs"] as TemplateKey[]) if (TEMPLATES[k].exercises.includes(it.name)) votes[k]++;
     if (extra[it.name]) votes[extra[it.name]]++;
@@ -136,7 +159,11 @@ export async function getRoutine(key: TemplateKey): Promise<Routine> {
   ]);
   const days = DAYS.filter((d) => prefs.plan[d] === key);
   if (own) {
-    const items = own.items as RoutineItem[];
+    const pool = own.items as RoutineItem[];
+    const weekday = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay();
+    const variantNames = key === "full" ? FULL_BODY_VARIANTS[weekday % FULL_BODY_VARIANTS.length] : null;
+    const items = variantNames && variantNames.every((name) => pool.some((item) => item.name === name))
+      ? variantNames.map((name) => pool.find((item) => item.name === name)!) : pool;
     const { data: exerciseRows } = await supabase.from("exercises").select("id,modality,equipment").in("id", items.map((item) => item.exerciseId));
     const metadata = new Map((exerciseRows ?? []).map((exercise: any) => [exercise.id, exercise]));
     return { key, title: key === "full" ? "Full body" : own.title, items: items.map((item) => ({ ...item, modality: item.modality ?? metadata.get(item.exerciseId)?.modality ?? "weights", equipment: item.equipment ?? metadata.get(item.exerciseId)?.equipment })), custom: true, days };

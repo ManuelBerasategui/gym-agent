@@ -149,14 +149,15 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     const extraNames = (prefs.trainingExtraItems[todayKey()] ?? []).map((item) => item.name);
     const title = baseTitle + (extraNames.length ? ` + ${extraNames.join(" y ")}` : "");
     return { date, templateKey: null, activity: scheduled.activity, isRestDay: false, title,
-      notificationTitle: `Hoy toca ${title.toLowerCase()}`, notificationBody: "Dale, movete a tu ritmo y contame cómo te fue.",
+      notificationTitle: "¿Vas a entrenar hoy?", notificationBody: `Hoy tenías ${title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`,
       headline: `Hoy toca ${title.toLowerCase()}. Arrancá cuando quieras.`, suggestions: [] };
   }
   if (!key) {
+    const hasWeeklyPlan = Object.values(prefs.plan).some(Boolean) || Object.values(prefs.activityHabits).some(Boolean);
     return {
       date, templateKey: null, isRestDay: true, title: "Descanso",
-      notificationTitle: "Hoy descansás",
-      notificationBody: "Hoy no toca entrenar. Mañana seguimos.",
+      notificationTitle: hasWeeklyPlan ? "¿Vas al gimnasio igual hoy?" : "Hoy descansás",
+      notificationBody: hasWeeklyPlan ? "Hoy te tocaba descansar. Abrí Gym Agent y contale al coach qué vas a hacer." : "Hoy no toca entrenar. Mañana seguimos.",
       headline: "Hoy descansás. Recuperar también es entrenar.",
       suggestions: [],
     };
@@ -210,8 +211,8 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     : "Arrancá cuando quieras y contame cómo te va.";
   return {
     date, templateKey: key, isRestDay: false, title: tpl.title,
-    notificationTitle: `Hoy toca ${tpl.title.toLowerCase()}`,
-    notificationBody: headline, headline, suggestions,
+    notificationTitle: "¿Vas a entrenar hoy?",
+    notificationBody: `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`, headline, suggestions,
   };
 }
 

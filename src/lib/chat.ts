@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, finishSession, addExerciseToSession } from "@/lib/gym";
-import { findTodaySession } from "@/lib/plan";
-import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
+import { findTodaySession, startSession } from "@/lib/plan";
+import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, recommendedFullBodyPool, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
 import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
@@ -71,6 +71,15 @@ async function finishRoutineSetup(state: ChatState, ctx: ChatContext): Promise<C
   const groups: TemplateKey[] = setup.groups?.length ? setup.groups : setup.split === "full" ? ["full"] : ["push", "pull", "legs"];
   const lines: string[] = [];
   let extraNames: string[] = [];
+  let extraScheduledDays: DayKey[] = [];
+  if (setup.extras?.length && !setup.extraDraft?.exerciseIds.length) {
+    const names = [
+      ...(setup.extras.includes("cardio") ? [setup.cardioType === "bike" ? "Bicicleta al aire libre" : "Correr"] : []),
+      ...(setup.extras.includes("calisthenics") ? ["Flexiones de brazos", "Fondos en paralelas", "Dominadas"] : []),
+    ];
+    const found = await Promise.all(names.map((name) => findReportedExercise(name)));
+    setup.extraDraft = { exerciseIds: found.filter((item): item is NonNullable<typeof item> => Boolean(item)).map((item) => item.id), daysPerWeek: setup.extras.includes("cardio") ? 2 : 1 };
+  }
   if (setup.extraDraft?.exerciseIds.length) {
     const { data, error } = await supabase.from("exercises").select("id,name,default_sets,default_reps,default_weight_kg,modality,equipment")
       .in("id", setup.extraDraft.exerciseIds);
@@ -80,34 +89,62 @@ async function finishRoutineSetup(state: ChatState, ctx: ChatContext): Promise<C
       sets: exercise.default_sets, reps: exercise.default_reps, weightKg: Number(exercise.default_weight_kg),
       modality: exercise.modality, equipment: exercise.equipment }));
     extraNames = items.map((item) => item.name);
-    const extraDays = setupDays(setup.extraDraft.daysPerWeek ?? 1);
+    const gymDays = setup.gym ? days : [];
+    const freeDays = WEEK_KEYS.filter((day) => !gymDays.includes(day));
+    const requestedExtraDays = setup.extraDraft.daysPerWeek ?? 1;
+    const extraDays = setup.weeklyDays === 0 ? gymDays.slice(0, requestedExtraDays)
+      : setup.gym ? freeDays.slice(0, Math.min(freeDays.length, requestedExtraDays)) : setupDays(requestedExtraDays);
+    extraScheduledDays = extraDays;
     for (const day of extraDays) extraItems[day] = items;
   }
   if (setup.gym) {
     for (const day of WEEK_KEYS) plan[day] = null;
     days.forEach((day, index) => { plan[day] = groups[index % groups.length]; });
     if (extraNames.length) for (const day of Object.keys(extraItems) as DayKey[]) extras[day] = [];
+    const habits = { ...prefs.activityHabits };
+    for (const day of extraScheduledDays) {
+      if (plan[day]) continue;
+      const items = extraItems[day] ?? [];
+      if (items.length) habits[day] = { activity: items.some((item) => item.modality === "cardio") ? "cardio" : "calisthenics", time: prefs.notifyTime };
+    }
     for (const group of [...new Set(days.map((day, index) => plan[day] ?? groups[index % groups.length]))]) {
-      const routine = await getRoutine(group);
+      const groupDays = days.filter((day) => plan[day] === group);
+      let routine = await getRoutine(group);
+      if (!routine.custom && group === "full") {
+        await saveRoutine("full", await recommendedFullBodyPool(), groupDays, "Full body");
+        routine = await getRoutine("full");
+      } else if (!routine.custom) {
+        const strength = prefs.profile.goal === "strength", endurance = prefs.profile.goal === "endurance";
+        const volumeSets = (prefs.profile.daysPerWeek ?? 3) <= 2 ? 4 : (prefs.profile.daysPerWeek ?? 3) >= 5 ? 2 : 3;
+        const planned = routine.items.map((item) => {
+          const compound = /(sentadilla|prensa|press|peso muerto|remo|jal[oó]n)/i.test(item.name);
+          return { name: item.name, sets: strength && compound ? Math.min(4, volumeSets + 1) : volumeSets,
+            reps: strength ? compound ? 6 : 10 : endurance ? compound ? 12 : 15 : compound ? 10 : 12,
+            weightKg: item.weightKg, known: true };
+        });
+        routine = await saveRoutine(group, planned, groupDays, routine.title);
+      }
       lines.push(group === "full" ? `Full body: ${routine.items.map((item) => routineLine(item)).join(", ")}` :
         `${GROUP_NAMES[group]}: ${routine.items.map((item) => routineLine(item)).join(", ")}`);
     }
-    await setPrefs({ plan, trainingExtras: extras, trainingExtraItems: extraItems });
+    await setPrefs({ plan, activityHabits: habits, trainingExtras: extras, trainingExtraItems: extraItems });
   } else {
     for (const day of days) plan[day] = null;
     const habits = { ...prefs.activityHabits };
     const extraDays = setupDays(setup.extraDraft?.daysPerWeek ?? 1);
+    extraScheduledDays = extraDays;
     for (const day of extraDays) {
       const items = extraItems[day] ?? [];
       extraItems[day] = items;
       if (items.length) habits[day] = { activity: items.some((item) => item.modality === "cardio") ? "cardio" : "calisthenics", time: prefs.notifyTime };
     }
     await setPrefs({ plan, activityHabits: habits, trainingExtras: extras, trainingExtraItems: extraItems });
-    return { reply: `Listo. Organicé tus actividades${extraNames.length ? `: ${extraNames.join(", ")} (${setup.extraDraft?.daysPerWeek} días por semana)` : ""}. Si querés cambiar algo, decímelo por audio o mensaje.`, state: { ...EMPTY_CHAT, asking: "routine_ready", routineSetup: setup }, session: ctx.session, routineReady: true };
+    return { reply: `Listo. Organicé tus actividades${extraNames.length ? `: ${extraNames.join(", ")} ${daysLabel(extraScheduledDays)}.` : ""} Si querés cambiar algo, decímelo por audio o mensaje.`, state: { ...EMPTY_CHAT, asking: "routine_ready", routineSetup: setup }, session: ctx.session, routineReady: true };
   }
   const detail = lines.length ? `\n${lines.join("\n")}` : "";
-  const extraText = extraNames.length ? ` También sumé ${extraNames.join(", ")} ${setup.extraDraft?.daysPerWeek} días por semana.` : "";
-  return { reply: `Listo, te armé la rutina.${detail}${extraText}\nTodo lo que quieras cambiar, decímelo por audio o mensaje. ¿Querés repetir estos ejercicios en todos tus entrenamientos o preferís que vayamos variando?`, state: { ...EMPTY_CHAT, asking: "setup_variety", routineSetup: setup }, session: ctx.session };
+  const extraText = extraNames.length ? ` También sumé ${extraNames.join(", ")} ${daysLabel(extraScheduledDays)}.` : "";
+  const fullBodyNote = groups.includes("full") ? " Cada sesión Full body rota ejercicios para trabajar todo el cuerpo." : "";
+  return { reply: `Listo, te armé la rutina.${detail}${extraText}${fullBodyNote}\nTodo lo que quieras cambiar, decímelo por audio o mensaje.${groups.includes("full") ? "" : " ¿Querés repetir estos ejercicios en todos tus entrenamientos o preferís que vayamos variando?"}`, state: { ...EMPTY_CHAT, asking: groups.includes("full") ? "routine_ready" : "setup_variety", routineSetup: setup }, session: ctx.session, routineReady: groups.includes("full") };
 }
 
 async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext): Promise<ChatResult | null> {
@@ -125,6 +162,31 @@ async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext
     reply: "¿Ya sabés qué ejercicios querés hacer o preferís que te los recomiende?",
     state: { ...state, asking: "setup_exercise_choice", routineSetup: next }, session: ctx.session,
   });
+  const dictated = text.match(/^tengo una rutina para hoy\.?\s*quiero que la cargues:\s*(.+)$/i);
+  if (dictated?.[1]) return routineSetupTurn(dictated[1], { ...state, asking: "setup_existing_details", routineSetup: { mode: "existing", gym: true } }, ctx);
+  if (state.asking === "setup_cardio_choice") {
+    const next = { ...setup, cardioType: /^(si|si|bicicleta|dale|cambiar|si bicicleta)$/.test(t) || /bicicleta/.test(t) ? "bike" as const : "run" as const };
+    const prefs = await getPrefs();
+    if (next.extras?.includes("calisthenics") && (prefs.profile.daysPerWeek ?? 3) <= 3) return {
+      reply: "Con gimnasio, cardio y calistenia, te sugiero repartirlo en 5 días para no amontonar todo. ¿Te sirve?",
+      state: { ...state, asking: "setup_schedule", routineSetup: next }, session: ctx.session,
+    };
+    return finishRoutineSetup({ ...state, routineSetup: next }, ctx);
+  }
+  if (state.asking === "setup_schedule") {
+    const accepted = /^(si|dale|me sirve|si me sirve|vamos|ok|perfecto)$/.test(t);
+    const suggestedDays = setup.extras?.includes("cardio") ? 5 : 4;
+    return finishRoutineSetup({ ...state, routineSetup: { ...setup, weeklyDays: accepted ? suggestedDays : 0 } }, ctx);
+  }
+  if (state.asking === "setup_existing_details") {
+    const items = parseRoutine(text);
+    if (!items.length) return { reply: "Contame qué vas a hacer hoy: el grupo y los ejercicios, por ejemplo “pecho: press plano, press inclinado y fondos”. Si sabés las series y repeticiones, agregalas; si no, las completamos después.", state, session: ctx.session };
+    const group = detectGroup(text, items);
+    if (!group) return { reply: "¿Qué grupo vas a entrenar hoy: pecho, hombros y tríceps; espalda y bíceps; piernas; o Full body?", state, session: ctx.session };
+    const saved = await saveRoutine(group, items, [argDay(0)]);
+    const todaySession = await routineToToday(group);
+    return { reply: `Listo, guardé lo de hoy como ${saved.title}: ${saved.items.map((item) => routineLine(item)).join(", ")}. Ya aparece en tu entrenamiento de hoy.`, state: { ...EMPTY_CHAT, asking: "routine_ready", routineSetup: { mode: "existing", gym: true } }, session: todaySession, routine: saved, routineToday: true };
+  }
   if (state.asking === "setup_gym") {
     if (/^(si|dale|obvio|quiero)$/.test(t)) return askGroups({ ...setup, gym: true });
     if (/^(no|nop)$/.test(t)) {
@@ -142,15 +204,22 @@ async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext
     return askExtras({ ...setup, gym: true, split: groups.includes("full") ? "full" : "split", groups });
   }
   if (state.asking === "setup_extras") {
-    const extras: ("cardio" | "calisthenics")[] = /\b(ambos|las dos|todo)\b/.test(t) || /^(si|dale|obvio|quiero|sumemos|de una)$/.test(t)
-      ? ["cardio", "calisthenics"]
-      : /\b(cardio|bicicleta|correr)\b/.test(t) ? ["cardio"]
-        : /\b(calisthenia|lagartija|flexion|dominada)\b/.test(t) ? ["calisthenics"] : [];
-    if (extras.length) return {
-      reply: "Dale. Mandame un audio o escribime qué ejercicios querés sumar y cuántos días por semana. Por ejemplo: “correr y lagartijas, 2 días por semana”.",
-      state: { ...state, asking: "setup_extra_details", routineSetup: { ...setup, extras } }, session: ctx.session,
+    const both = /\b(ambos|las dos|todo)\b/.test(t) || /^(si|dale|obvio|quiero|sumemos|de una)$/.test(t);
+    const extras: ("cardio" | "calisthenics")[] = both ? ["cardio", "calisthenics"] : [
+      ...(/\b(cardio|bicicleta|correr)\b/.test(t) ? ["cardio" as const] : []),
+      ...(/\b(calisthenia|calisthenics|lagartija|flexion|dominada)\b/.test(t) ? ["calisthenics" as const] : []),
+    ];
+    if (extras.includes("cardio")) return {
+      reply: "Te propongo salir a correr dos días por semana. ¿Preferís cambiarlo por bicicleta?",
+      state: { ...state, asking: "setup_cardio_choice", routineSetup: { ...setup, extras } }, session: ctx.session,
     };
-    if (/^(no|nop|ahora no|ninguno|ninguna)$/.test(t)) return setup.gym ? askExerciseChoice({ ...setup, extras: [] }) : finishRoutineSetup({ ...state, routineSetup: { ...setup, extras: [] } }, ctx);
+    if (extras.includes("calisthenics")) {
+      const next = { ...state, routineSetup: { ...setup, extras } };
+      const prefs = await getPrefs();
+      if (setup.gym && (prefs.profile.daysPerWeek ?? 3) <= 3) return { reply: "Con gimnasio y calistenia, te sugiero repartirlo en 4 días para tener tiempo de recuperarte. ¿Te sirve?", state: { ...next, asking: "setup_schedule" }, session: ctx.session };
+      return finishRoutineSetup(next, ctx);
+    }
+    if (/^(no|nop|ahora no|ninguno|ninguna)$/.test(t)) return finishRoutineSetup({ ...state, routineSetup: { ...setup, extras: [] } }, ctx);
     return { reply: "Elegí cardio, calistenia, ambos o ninguno.", state, session: ctx.session };
   }
   if (state.asking === "setup_extra_details") {
@@ -203,10 +272,14 @@ async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext
     await saveRoutine(group, items, setupDays(prefs.profile.daysPerWeek ?? 3));
     return finishRoutineSetup(state, ctx);
   }
-  if (/^(armame|armar|quiero que me armes|quiero una rutina|ayudame a armar)/.test(t)) {
+  if (/^(ya )?tengo una rutina\b/.test(t) && !parseRoutine(text).length || /^(quiero contarte mi rutina|quiero contarte la rutina)$/.test(t)) return {
+    reply: "Dale. ¿Qué vas a hacer hoy? Dictame el grupo y los ejercicios; si sabés, sumá series y repeticiones. Lo guardo para tu entrenamiento de hoy.",
+    state: { ...EMPTY_CHAT, asking: "setup_existing_details", routineSetup: { mode: "existing", gym: true } }, session: ctx.session,
+  };
+  if (/^(armame|armar|quiero que me armes|quiero una rutina|ayudame|ayudes|ayudarme|quiero que me ayudes).*(rutina|armar|entrenar)|\b(?:armar|crear|preparar|diseñar) (?:me )?una rutina\b|\barmar mi rutina\b/.test(t)) {
     const prefs = await getPrefs();
     const frequency = prefs.profile.daysPerWeek ? `Veo que pensás entrenar ${prefs.profile.daysPerWeek} días por semana. ` : "";
-    return { reply: `${frequency}¿Vas a entrenar en el gimnasio?`, state: { ...EMPTY_CHAT, asking: "setup_gym", routineSetup: {} }, session: ctx.session };
+    return { reply: `${frequency}¿Preferís una rutina Full body, donde entrenás todo el cuerpo cada día, o dividirla por grupos musculares? Elegí una opción.`, state: { ...EMPTY_CHAT, asking: "setup_split", routineSetup: { mode: "plan", gym: true } }, session: ctx.session };
   }
   return null;
 }
@@ -230,6 +303,18 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext, co
   const t = plainExercise(text);
   const { session, brief } = ctx;
   const key = detectGroup(text) ?? (session ? detectGroup(session.title) : null) ?? brief.templateKey;
+  if (state.asking === "gym_today") {
+    const bikeText = /\b(bici|bicicleta|correr|trote|caminar|nadar)\b/.test(t) && !/\b(voy|salgo|hago|estoy|arranco|empiezo)\b/.test(t) ? `voy a hacer ${text}` : text;
+    const bike = await bikeTurn(bikeText, state, ctx);
+    if (bike) return bike;
+    if (/^(si|dale|voy|obvio|de una|sí)$/.test(t) || /^si (voy|entreno|hoy|al gym)/.test(t)) {
+      if (!brief.templateKey && !brief.activity) return { reply: "Dale. Contame qué vas a entrenar y qué ejercicios querés hacer hoy; te lo guardo en la rutina.", state: { ...EMPTY_CHAT, asking: "setup_existing_details", routineSetup: { mode: "existing", gym: true } }, session };
+      const started = await startSession(brief.templateKey ?? undefined);
+      return { reply: `Dale, cargué ${started.title}. Ya podés arrancar con ${started.exercises[0]?.exercise.name ?? "el primer ejercicio"}.`, state: EMPTY_CHAT, session: started };
+    }
+    if (/^(no|nop|hoy no|no voy|no entreno)/.test(t)) return { reply: "Dale, hoy no arrancamos. Mañana te vuelvo a preguntar.", state: EMPTY_CHAT, session };
+    return { reply: "¿Vas a entrenar hoy? Respondé sí o no; también podés decirme si hacés bici o salís a correr.", state, session };
+  }
   const setup = await routineSetupTurn(text, state, ctx);
   if (setup) return setup;
   if (state.asking === "setup_variety") {

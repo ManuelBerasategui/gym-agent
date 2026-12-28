@@ -39,14 +39,17 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const [holding, setHolding] = useState(false);
   const [cancelingVoice, setCancelingVoice] = useState(false);
   const [setupSelection, setSetupSelection] = useState<Array<"full" | "push" | "pull" | "legs">>([]);
+  const [extraSelection, setExtraSelection] = useState<Array<"cardio" | "calisthenics">>([]);
   const stop = useRef<(() => void) | null>(null);
   const hold = useRef<{ stop: (cancel?: boolean) => void; at: number; x: number; y: number; cancel: boolean } | null>(null);
   const [holdHint, setHoldHint] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const storeKey = useRef<string | null>(null);
+  const initialPrompted = useRef(false);
   const initialContext = useRef({ date: boot.brief.date, sessionId: session?.id ?? null });
   useEffect(() => { if (messages.length && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [messages, busy, state.asking]);
+  useEffect(() => { if (state.asking === "setup_extras") setExtraSelection([]); }, [state.asking]);
   useEffect(() => () => stop.current?.(), []);
 
   useEffect(() => {
@@ -78,6 +81,17 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       window.localStorage.setItem(storeKey.current, JSON.stringify(saved));
     } catch { /* La conversación sigue funcionando aunque el dispositivo no permita guardarla. */ }
   }, [boot.brief.date, chatReady, messages, session?.id, state]);
+
+  useEffect(() => {
+    if (!chatReady || initialPrompted.current || messages.length || state.asking || session) return;
+    initialPrompted.current = true;
+    const hasWeeklyPlan = Object.values(boot.prefs.plan).some(Boolean) || Object.values(boot.prefs.activityHabits).some(Boolean);
+    if (!hasWeeklyPlan) return;
+    const plannedToday = Boolean(boot.brief.templateKey || boot.brief.activity);
+    const text = plannedToday ? `Hoy tenías ${boot.brief.title.toLowerCase()} en tu plan. ¿Vas a entrenar hoy?` : "Hoy te tocaba descansar. ¿Vas al gimnasio igual?";
+    setMessages([{ role: "agent", text }]);
+    setState({ ...EMPTY_CHAT, asking: "gym_today" });
+  }, [boot.brief.activity, boot.brief.templateKey, boot.brief.title, chatReady, messages.length, session, state.asking]);
 
   const current = currentSessionExercise(session);
   const { brief } = boot;
@@ -226,8 +240,8 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
             <p>Podés contársela al coach o pedirle que te arme una con tus objetivos y tus datos.</p>
           </div>
           {boot.prefs.visible.voice && speechSupported()
-            ? <button className={css.ask} disabled={busy} onClick={() => mic("routine")}><span><strong>Ya tengo una rutina</strong><small>Contásela al coach por voz</small></span><b aria-hidden="true">🎙</b></button>
-            : <button className={css.ask} disabled={busy} onClick={tellExistingRoutine}><span><strong>Ya tengo una rutina</strong><small>Contale qué ejercicios hacés</small></span><b aria-hidden="true">→</b></button>}
+            ? <button className={css.ask} disabled={busy} onClick={() => mic("routine")}><span><strong>Ya tengo una rutina</strong><small>Dictale qué hacés hoy y la guardamos</small></span><b aria-hidden="true">🎙</b></button>
+            : <button className={css.ask} disabled={busy} onClick={tellExistingRoutine}><span><strong>Ya tengo una rutina</strong><small>Contale qué hacés hoy y la guardamos</small></span><b aria-hidden="true">→</b></button>}
           <button className={`${css.ask} ${css.buildOption}`} disabled={busy} onClick={() => send(buildRoutineText)}><span><strong>Ayudame a armar mi rutina</strong><small>Te hago unas preguntas cortas</small></span><b aria-hidden="true">→</b></button>
         </>}
         {messages.length === 0 && chatReady && session && <>
@@ -247,11 +261,27 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>
           <button disabled={busy} onClick={() => void send("No")}>No</button>
         </div>}
-        {state.asking === "setup_extras" && <div className={css.chips}>
-          <button disabled={busy} onClick={() => void send("Cardio")}>Cardio</button>
-          <button disabled={busy} onClick={() => void send("Calistenia")}>Calistenia</button>
-          <button disabled={busy} onClick={() => void send("Ambos")}>Ambos</button>
-          <button disabled={busy} onClick={() => void send("Ninguno")}>Ninguno</button>
+        {state.asking === "setup_extras" && <div className={css.setupOptions}>
+          {([ ["cardio", "Cardio", "Correr o bicicleta"], ["calisthenics", "Calistenia", "Ejercicios con tu peso"] ] as const).map(([key, title, detail]) => {
+            const selected = extraSelection.includes(key);
+            return <button key={key} type="button" aria-pressed={selected} className={selected ? css.setupSelected : ""} disabled={busy}
+              onClick={() => setExtraSelection((items) => selected ? items.filter((item) => item !== key) : [...items, key])}>
+              <span className={css.setupCheck}>{selected ? "✓" : ""}</span><span><strong>{title}</strong><small>{detail}</small></span>
+            </button>;
+          })}
+          <button type="button" className={css.setupContinue} disabled={busy} onClick={() => void send(extraSelection.length ? extraSelection.join(" y ") : "Ninguno")}>Continuar</button>
+        </div>}
+        {state.asking === "setup_cardio_choice" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Sí, bicicleta")}>Sí, bicicleta</button>
+          <button disabled={busy} onClick={() => void send("No, correr")}>No, correr</button>
+        </div>}
+        {state.asking === "setup_schedule" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Sí, me sirve")}>Sí, me sirve</button>
+          <button disabled={busy} onClick={() => void send("No, mantengo mis días")}>No, mantengo mis días</button>
+        </div>}
+        {state.asking === "gym_today" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Sí, voy")}>Sí, voy</button>
+          <button disabled={busy} onClick={() => void send("No, hoy no")}>No, hoy no</button>
         </div>}
         {state.asking === "setup_split" && <div className={css.setupOptions}>
           {([
