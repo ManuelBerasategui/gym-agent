@@ -3,6 +3,7 @@ import { ensureAuth } from "@/lib/gym";
 import { findTodaySession, getDailyBrief, getPrefs, TEMPLATES } from "@/lib/plan";
 import { parseVoice } from "@/lib/voice";
 import type { AgentBoot, CalendarDay, DayKey, HistoryDay, HistoryOverview, Session, UserPrefs, VoiceIntent, WeekDay } from "@/types/gym";
+import { dayPlan } from "@/lib/schedule-model";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -54,7 +55,10 @@ export async function getCalendar(year: number, month: number): Promise<Calendar
     const date = `${year}-${String(month).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`;
     const dow = DAYS[new Date(year, month - 1, i + 1).getDay()];
     const planned = prefs.plan[dow] ?? null;
-    return { date, planned, plannedTitle: planned ? TEMPLATES[planned].title : null, done: done.get(date) ?? null, isToday: date === today };
+    const schedule = dayPlan(prefs, date);
+    return { date, planned, plannedTitle: schedule?.kind === "gym" ? TEMPLATES[schedule.key].title : schedule?.kind === "activity" ?
+      schedule.activity === "bike_outdoor" ? "Bicicleta al aire libre" : schedule.activity === "bike_fixed" ? "Bicicleta fija" : schedule.activity === "cardio" ? "Cardio" : "Calistenia" : null,
+      done: done.get(date) ?? null, isToday: date === today };
   });
 }
 
@@ -68,8 +72,11 @@ const shift = (d: Date, days: number) => { const x = new Date(d); x.setUTCDate(x
 export function buildWeek(prefs: UserPrefs, history: HistoryDay[]): WeekDay[] {
   const today = ymd(new Date()), monday = mondayOf(today), done = new Set(history.map((h) => h.date));
   return WEEK_LABELS.map((label, i) => {
-    const date = ymd(shift(monday, i)), planned = prefs.plan[DAYS[(i + 1) % 7]] ?? null;
-    return { date, label, day: Number(date.slice(8)), isToday: date === today, plannedTitle: planned ? TEMPLATES[planned].title : null, done: done.has(date) };
+    const date = ymd(shift(monday, i)), schedule = dayPlan(prefs, date);
+    return { date, label, day: Number(date.slice(8)), isToday: date === today,
+      plannedTitle: schedule?.kind === "gym" ? TEMPLATES[schedule.key].title : schedule?.kind === "activity" ?
+        schedule.activity === "bike_outdoor" ? "Bicicleta al aire libre" : schedule.activity === "bike_fixed" ? "Bicicleta fija" : schedule.activity === "cardio" ? "Cardio" : "Calistenia" : null,
+      done: done.has(date) };
   });
 }
 

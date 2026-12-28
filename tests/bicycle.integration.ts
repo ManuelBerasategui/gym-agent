@@ -20,7 +20,7 @@ async function run() {
     const brief = await getDailyBrief();
     const turn = async (text: string) => {
       const r = await sendToCoach([{ role: "user", text }], state, { session, brief });
-      session = r.session; state = r.state;
+      session = r.finished ? null : r.session; state = r.state;
       return r.reply;
     };
     assert.match(await turn("recién hice bicicleta"), /aire libre o fija/);
@@ -30,6 +30,7 @@ async function run() {
     const first = (session as Session | null)?.exercises.find(e => e.exercise.name === "Bicicleta al aire libre");
     assert.equal(first?.sets[0].durationSeconds, 10800);
     assert.equal(first?.sets[0].distanceKm, 45);
+    assert.match(await turn("No"), /solo por hoy/i);
     assert.match(await turn("voy a hacer bicicleta fija ahora"), /cronómetro/);
     assert.equal(state.asking, "cardio_tracking");
     assert.match(await turn("Terminé bicicleta fija, 20 minutos 10 segundos"), /distancia/);

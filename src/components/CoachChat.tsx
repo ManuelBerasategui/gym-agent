@@ -36,8 +36,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const [resetNotice, setResetNotice] = useState(false);
   const turnVersion = useRef(0);
   const [listening, setListening] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [cancelingVoice, setCancelingVoice] = useState(false);
   const stop = useRef<(() => void) | null>(null);
-  const hold = useRef<{ stop: (cancel?: boolean) => void; at: number } | null>(null);
+  const hold = useRef<{ stop: (cancel?: boolean) => void; at: number; x: number; y: number; cancel: boolean } | null>(null);
   const [holdHint, setHoldHint] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -56,7 +58,8 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           const saved = JSON.parse(raw) as SavedConversation;
           if (Array.isArray(saved.messages)) {
             if (!cancelled) setMessages(saved.messages.slice(-80));
-            if (saved.date === initialContext.current.date && saved.sessionId === initialContext.current.sessionId && saved.state?.pending !== undefined && !cancelled) {
+            const hasResumableState = saved.state?.pending !== undefined || saved.state?.asking !== undefined || saved.state?.routineSetup !== undefined;
+            if (saved.date === initialContext.current.date && saved.sessionId === initialContext.current.sessionId && hasResumableState && !cancelled) {
               setState(saved.state);
             }
           }
@@ -77,15 +80,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
 
   const current = currentSessionExercise(session);
   const { brief } = boot;
-  const profile = boot.prefs.profile;
-  const goalLabel = profile.goal === "strength" ? "ganar fuerza" : profile.goal === "hypertrophy" ? "ganar músculo" : profile.goal === "endurance" ? "mejorar mi resistencia" : null;
-  const profileDetails = [
-    goalLabel,
-    profile.daysPerWeek ? `puedo ir ${profile.daysPerWeek} días por semana` : null,
-    profile.heightCm ? `mido ${profile.heightCm} cm` : null,
-    profile.weightKg ? `peso ${String(profile.weightKg).replace(".", ",")} kg` : null,
-  ].filter(Boolean).join(", ");
-  const buildRoutineText = `Quiero que me armes una rutina de ${brief.isRestDay ? "cuerpo completo" : brief.title.toLowerCase()} teniendo en cuenta mi perfil${profileDetails ? `: ${profileDetails}` : ""}. Guardala para poder empezar ahora y verla en Hoy.`;
+  const buildRoutineText = "Quiero que me armes mi rutina.";
 
   function persistConversation(nextMessages: ChatMessage[], nextState: ChatState, sessionId: string | null) {
     if (!storeKey.current) return;
@@ -179,8 +174,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     if (!speechSupported()) { setMessages((m) => [...m, { role: "agent", text: "Este navegador no permite dictar. Escribime o probá con Chrome." }]); return; }
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no hace falta */ }
     setHoldHint(""); setListening(true);
-    const stopRec = listenHold((t) => { setListening(false); void send(t); }, (err) => { setListening(false); setHoldHint(err); });
-    hold.current = { stop: stopRec, at: Date.now() };
+    setHolding(true); setCancelingVoice(false);
+    const stopRec = listenHold((t) => { setListening(false); setHolding(false); void send(t); }, (err) => { setListening(false); setHolding(false); setHoldHint(err); });
+    hold.current = { stop: stopRec, at: Date.now(), x: e.clientX, y: e.clientY, cancel: false };
   }
   function holdEnd(cancel: boolean) {
     const h = hold.current; if (!h) return;
@@ -188,8 +184,16 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     const quick = Date.now() - h.at < 400;
     h.stop(cancel || quick);
     setListening(false);
+    setHolding(false); setCancelingVoice(false);
     if (quick && !cancel) setHoldHint("Mantené apretado para grabar y soltá para enviar.");
     else if (cancel) setHoldHint("Grabación cancelada.");
+  }
+
+  function holdMove(e: React.PointerEvent<HTMLButtonElement>) {
+    const h = hold.current;
+    if (!h) return;
+    const cancel = e.clientX < h.x - 68 || e.clientY < h.y - 82;
+    if (cancel && !h.cancel) { h.cancel = true; setCancelingVoice(true); setHoldHint("Soltá para cancelar"); }
   }
 
   function tellExistingRoutine() {
@@ -223,7 +227,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           {boot.prefs.visible.voice && speechSupported()
             ? <button className={css.ask} disabled={busy} onClick={() => mic("routine")}><span><strong>Ya tengo una rutina</strong><small>Contásela al coach por voz</small></span><b aria-hidden="true">🎙</b></button>
             : <button className={css.ask} disabled={busy} onClick={tellExistingRoutine}><span><strong>Ya tengo una rutina</strong><small>Contale qué ejercicios hacés</small></span><b aria-hidden="true">→</b></button>}
-          <button className={`${css.ask} ${css.buildOption}`} disabled={busy} onClick={() => send(buildRoutineText)}><span><strong>Quiero que me la arme</strong><small>Usamos tus objetivos y tus datos</small></span><b aria-hidden="true">→</b></button>
+          <button className={`${css.ask} ${css.buildOption}`} disabled={busy} onClick={() => send(buildRoutineText)}><span><strong>Ayudame a armar mi rutina</strong><small>Te hago unas preguntas cortas</small></span><b aria-hidden="true">→</b></button>
         </>}
         {messages.length === 0 && chatReady && session && <>
           <div className={css.hello}>
@@ -237,6 +241,26 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         {state.asking === "bike_variant" && <div className={css.chips}>
           <button disabled={busy} onClick={() => void send("Al aire libre")}>Al aire libre</button>
           <button disabled={busy} onClick={() => void send("Fija")}>Fija</button>
+        </div>}
+        {["setup_gym", "setup_extras"].includes(state.asking ?? "") && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>
+          <button disabled={busy} onClick={() => void send("No")}>No</button>
+        </div>}
+        {state.asking === "setup_split" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Full body")}>Full body</button>
+          <button disabled={busy} onClick={() => void send("Separada por músculos")}>Separada por músculos</button>
+        </div>}
+        {state.asking === "setup_variety" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Prefiero repetir")}>Repetir estos ejercicios</button>
+          <button disabled={busy} onClick={() => void send("Prefiero variar")}>Ir variando</button>
+        </div>}
+        {state.asking === "routine_ready" && <div className={css.routineActions}>
+          {onViewRoutine && <button type="button" onClick={onViewRoutine}>Ver mi rutina</button>}
+          {onStartTraining && <button type="button" onClick={onStartTraining}>Entrenar hoy</button>}
+        </div>}
+        {state.asking === "finish_confirm" && <div className={css.chips}>
+          <button disabled={busy} onClick={() => void send("Seguir")}>Seguir entrenamiento</button>
+          <button disabled={busy} onClick={() => void send("Cerrar igual")}>Cerrar igual</button>
         </div>}
         {state.asking === "cardio_tracking" && state.bikeDraft && <CardioTracker draft={state.bikeDraft} busy={busy}
           onFinish={(seconds, km, route) => {
@@ -256,14 +280,17 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       {!onClose && messages.length > 0 && session && <div className={css.chips}>
         {["Máquina ocupada", "¿Cuánto peso uso?", "Deshacer", "Terminé"].map((q) => <button key={q} disabled={busy} onClick={() => send(q)}>{q}</button>)}
       </div>}
-      {(listening || holdHint) && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Grabando… soltá para enviar" : holdHint}</p>}
+      {holding && listening && <div className={css.voiceOverlay} onPointerUp={() => holdEnd(cancelingVoice)} onPointerCancel={() => holdEnd(true)} role="status">
+        <div><strong>{cancelingVoice ? "Soltá para cancelar" : "Grabando tu mensaje"}</strong><span className={css.voiceWave} aria-hidden="true">{Array.from({ length: 13 }, (_, i) => <i key={i} />)}</span><small>Deslizá hacia arriba o a la izquierda para cancelar</small><button className={css.voiceCancel} type="button" onClick={() => holdEnd(true)}>Cancelar grabación</button></div>
+      </div>}
+      {(listening || holdHint) && !holding && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Escuchando…" : holdHint}</p>}
       <form className={css.bar} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
         <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "¿Qué querés entrenar hoy?"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
         {text.trim() || boot.prefs.visible.voice === false
           ? <button className={css.round} disabled={!chatReady || (busy && text.trim().toLowerCase() !== "/reset") || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
           : <button type="button" className={`${css.round} ${css.hold} ${listening ? css.on : ""}`} disabled={!chatReady || busy}
-              onPointerDown={holdStart} onPointerUp={() => holdEnd(false)} onPointerCancel={() => holdEnd(true)}
-              onPointerLeave={(e) => { if (e.buttons) holdEnd(true); }} onContextMenu={(e) => e.preventDefault()}
+              onPointerDown={holdStart} onPointerMove={holdMove} onPointerUp={() => holdEnd(Boolean(hold.current?.cancel))} onPointerCancel={() => holdEnd(true)}
+              onContextMenu={(e) => e.preventDefault()}
               onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); holdStart(e as unknown as React.PointerEvent<HTMLButtonElement>); } }}
               onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") holdEnd(false); }}
               aria-label={listening ? "Grabando: soltá para enviar" : "Mantené apretado para hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}

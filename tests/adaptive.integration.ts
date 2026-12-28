@@ -87,7 +87,8 @@ async function run() {
     assert.match(await turn("No"), /cuántas series hiciste/i);
     assert.equal(session.exercises.find((e) => e.exercise.name === "Press banca")?.stoppedEarly, true);
     assert.equal(session.exercises.find((e) => e.exercise.name === "Press banca")?.sets.length, 0);
-    assert.ok(session.exercises.some((e) => e.exercise.name === "Prensa"));
+    assert.ok(session.exercises.some((e) => e.exercise.name === "Press banca"));
+    assert.ok(session.exercises.some((e) => e.exercise.name === "Sentadilla"));
     assert.ok(!session.exercises.some((e) => e.exercise.name === "Press militar"));
     assert.equal((await getRoutine("push")).items.length, 2);
     await turn("2"); await turn("50kg 10 repeticiones");

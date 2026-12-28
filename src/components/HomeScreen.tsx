@@ -49,9 +49,9 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
   const total = session?.exercises.reduce((t, e) => t + e.targetSets, 0) ?? 0;
   const done = session?.exercises.reduce((t, e) => t + Math.min(e.sets.length, e.targetSets), 0) ?? 0;
   const today = boot.doneToday ? { kicker: "HOY", title: "Ya entrenaste.", copy: "Buen laburo. Mañana seguimos.", action: null }
-    : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: null }
+    : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: { label: "Armar mi rutina", run: onLoadRoutine } }
     : session ? { kicker: "HOY TOCA", title: session.title, copy: done ? `Llevás ${done} de ${total} series.` : boot.brief.headline, action: { label: done ? "Seguir entrenando" : "Empezar entrenamiento", run: onTrain } }
-    : { kicker: "HOY TOCA", title: boot.brief.title, copy: boot.brief.headline, action: { label: busy ? "Cargando…" : "Cargar la rutina", run: onLoadRoutine } };
+    : { kicker: "HOY TOCA", title: boot.brief.title, copy: boot.brief.headline, action: { label: busy ? "Cargando…" : boot.brief.activity ? "Empezar actividad" : "Armar mi rutina", run: onLoadRoutine } };
   if (!boot.doneToday && !session && !boot.prefs.profile.trainingModes?.includes("weights")) {
     today.kicker = "TU ENTRENAMIENTO";
     today.title = "Elegí cómo querés moverte.";

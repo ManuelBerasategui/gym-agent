@@ -282,11 +282,18 @@ export default function Home() {
   }
 
   async function startToday() {
-    if (!boot || boot.brief.isRestDay) return;
+    if (!boot) return;
     setLoading(true); setError("");
     try {
-      const created = await startSession(boot.brief.templateKey ?? undefined);
+      const latest = await bootAgent();
+      setBoot(latest);
+      if (latest.brief.isRestDay) { setPage("coach"); return; }
+      const created = await startSession(latest.brief.templateKey ?? undefined);
       setSession(created); setPage("training"); setCoachMessage("");
+      if (latest.brief.activity === "bike_outdoor" || latest.brief.activity === "bike_fixed") {
+        setCoachVoiceMessage({ id: Date.now(), text: latest.brief.activity === "bike_outdoor" ? "Voy a hacer bicicleta al aire libre ahora." : "Voy a hacer bicicleta fija ahora." });
+        setTrainingCoachOpen(true);
+      }
       setBoot((current) => current ? { ...current, session: created } : current);
     } catch (cause) { setError(errorText(cause)); }
     finally { setLoading(false); }
@@ -503,7 +510,8 @@ export default function Home() {
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
     setSession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
-  }} onViewRoutine={() => navigate("routine")} />{bottomNav}</main>;
+    }} onStartTraining={() => void startToday()} onViewRoutine={() => navigate("routine")}
+    initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} />{bottomNav}</main>;
 
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen todaySession={session} allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
   if (page === "food" && features.food) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
@@ -533,7 +541,10 @@ export default function Home() {
 
   return <main className="phone-app today-screen">
     {homeHeader}
-    {boot && <HomeScreen boot={boot} session={session} name={userName} features={features} busy={loading} onLoadRoutine={() => void startToday()} onTrain={() => navigate("training")} onNavigate={navigate} />}
+    {boot && <HomeScreen boot={boot} session={session} name={userName} features={features} busy={loading} onLoadRoutine={() => {
+      if (boot.brief.activity) { void startToday(); return; }
+      setCoachVoiceMessage({ id: Date.now(), text: "Quiero que me ayudes a armar mi rutina." }); navigate("coach");
+    }} onTrain={() => navigate("training")} onNavigate={navigate} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {bottomNav}
     {tourOpen && boot && !loading && <Tour features={features} onDone={() => setTourOpen(false)} />}

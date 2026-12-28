@@ -29,11 +29,25 @@
 .buildOption { background:#e6f7ed; }.buildOption>span strong { color:#176b45; }
 .viewRoutine { display:flex; flex:none; align-items:center; justify-content:space-between; width:100%; min-height:48px; margin:12px 0 4px; padding:0 16px; border:1px solid #cbe9d8; border-radius:15px; background:#fff; color:#176b45; font-size:15px; font-weight:750; cursor:pointer; }
 .viewRoutine b { font-size:20px; }
+.routineActions { display:grid; grid-template-columns:1fr 1fr; gap:9px; padding:8px 0 14px; }
+.routineActions button { min-height:46px; padding:8px 12px; border:1px solid #bfe6cf; border-radius:14px; background:#fff; color:#176b45; font-size:14px; font-weight:750; cursor:pointer; }
 /* Mantener apretado para grabar */
 .hold{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;transition:transform .15s}
 .hold.on{transform:scale(1.18);box-shadow:0 0 0 8px #c8372d26}
 .holdHint{margin:0 4px 6px;font-size:12px;color:#87939f;text-align:center}
 .holdLive{color:#c8372d;font-weight:800}
+.bar:has(.hold.on) { position:relative; }
+.hold.on::after { content:""; position:absolute; inset:-9px; border:2px solid #26c87655; border-radius:22px; animation:voicePulse 1s ease-out infinite; pointer-events:none; }
+.voiceOverlay { position:fixed; z-index:1200; inset:0; display:grid; place-items:center; padding:24px; background:#12202cbd; color:#fff; }
+.voiceOverlay>div { display:grid; justify-items:center; gap:17px; width:min(320px,100%); padding:28px 18px; border-radius:28px; background:#22323e; box-shadow:0 18px 55px #0005; }
+.voiceOverlay strong { font-size:18px; }
+.voiceOverlay small { opacity:.78; }
+.voiceWave { display:flex; align-items:center; gap:5px; height:32px; }
+.voiceWave i { width:4px; height:9px; border-radius:4px; background:#6ee7a3; animation:voiceBars .65s ease-in-out infinite alternate; }
+.voiceWave i:nth-child(3n) { animation-delay:.2s; }.voiceWave i:nth-child(2n) { animation-delay:.4s; }
+.voiceCancel { align-self:stretch; padding:11px; border:1px solid #ffffff4d; border-radius:14px; background:transparent; color:#fff; font:inherit; }
+@keyframes voicePulse { from { transform:scale(.92); opacity:.9 } to { transform:scale(1.22); opacity:0 } }
+@keyframes voiceBars { to { height:28px } }
 
 .embedded { min-width:0; overflow:hidden; }
 .embeddedHeader { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 14px; border-bottom:1px solid #dce4e9; background:#fff; }

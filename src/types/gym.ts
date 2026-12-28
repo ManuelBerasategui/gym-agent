@@ -134,6 +134,9 @@ export type CoachResponse = {
 
 export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type TemplateKey = "push" | "pull" | "legs" | "full";
+export type ActivityKind = "bike_outdoor" | "bike_fixed" | "cardio" | "calisthenics";
+export type TrainingDay = { kind: "gym"; key: TemplateKey } | { kind: "activity"; activity: ActivityKind };
+export type ActivityHabit = { activity: ActivityKind; time: string };
 
 /** Un ejercicio de una rutina guardada. weightKg null = todavía no sabemos con cuánto. */
 export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null; modality?: TrainingMode; equipment?: string };
@@ -151,9 +154,13 @@ export type UserProfile = {
 
 export type UserPrefs = {
   profile: UserProfile;
+  routineVariety: "repeat" | "rotate";
   /** Qué secciones quiere ver. La UI muestra/oculta según esto. */
   visible: { calendar: boolean; timer: boolean; coachTips: boolean; history: boolean; voice: boolean; [k: string]: boolean };
   plan: Record<DayKey, TemplateKey | null>; // qué toca cada día (null = descanso)
+  activityHabits: Partial<Record<DayKey, ActivityHabit>>;
+  trainingOverrides: Record<string, TrainingDay | null>;
+  trainingExtras: Partial<Record<DayKey, ("cardio" | "calisthenics")[]>>;
   notificationsEnabled: boolean;
   notifyTime: string; // "18:00"
 };
@@ -169,6 +176,7 @@ export type ExerciseSuggestion = {
 export type DailyBrief = {
   date: string;
   templateKey: TemplateKey | null;
+  activity?: ActivityKind;
   isRestDay: boolean;
   title: string; // "Pecho, hombro y tríceps"
   notificationTitle: string; // para la notificación
@@ -264,9 +272,11 @@ export type BikeDraft = {
 
 export type ChatState = {
   bikeDraft?: BikeDraft;
+  routineSetup?: { gym?: boolean; split?: "full" | "split"; extras?: ("cardio" | "calisthenics")[] };
+  bikeRepeat?: { day: DayKey; time: string; activity: "bike_outdoor" | "bike_fixed" };
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "target_sets" | "performed_sets" | "switch_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   switchDraft?: { text: string; fromExerciseId: string };
   pendingAction?: "performed" | "starting" | "recorded";
   resetRoutineKey?: TemplateKey;
@@ -278,7 +288,7 @@ export type ParsedRoutineItem = { name: string; sets: number; reps: number; weig
 export const EMPTY_CHAT: ChatState = { pending: null, asking: null };
 
 /** Propuesta del coach para mejorar la rutina. Nunca se aplica sola: el usuario acepta o descarta. */
-export type ProposalKind = "swap" | "rotate" | "add_set" | "add_reps";
+export type ProposalKind = "swap" | "rotate" | "add_set" | "add_reps" | "add_exercise";
 export type CoachProposal = {
   id: string; kind: ProposalKind; routineKey: TemplateKey;
   exerciseId: string; exerciseName: string;
