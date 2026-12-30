@@ -48,4 +48,4 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - **Rutina del gimnasio** (`GymPlanScreen`, `src/lib/gym-plan.ts`): PLAN DE MUESTRA. Se guarda en `user_routines` con `items[].gym = { plan, goal, label, block }`, sin cambios de base. La migración real tiene que escribir esas mismas filas por socio; el botón "Traer mi rutina del gimnasio" desaparece entonces. El coach la recibe en el contexto (`rutinaGuardada`, `coachContext` en `chat.ts`).
 - **Acceso:** email + DNI como contraseña. **Sin código del gimnasio.** `join_gym` y `gym_join_code` siguen en la base, sin uso en la app.
 - **Avisos:** claves cargadas en Supabase y Vercel; `push-worker` responde 200. Falta probarlos en un celular.
-- El texto de `supabase/functions/coach/index.ts` sobre el código cambió en el repo, pero la función publicada todavía tiene el anterior: requiere volver a desplegar.
+- El texto de `supabase/functions/coach/index.ts` sobre el código ya está publicado (coach v20, 30/12).
