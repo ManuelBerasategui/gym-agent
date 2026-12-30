@@ -241,7 +241,7 @@ create policy "avatars insert" on storage.objects for insert to authenticated wi
 create policy "avatars delete" on storage.objects for delete to authenticated using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- En cardio las "repeticiones" son minutos: un objetivo de 1 minuto no tiene sentido.
-update public.exercises set default_reps = 20 where modality = 'cardio' and default_reps < 5;
+update public.exercises set default_reps = 20 where modality = 'cardio' and default_reps < 5 and owner is null;
 
 -- Primer gimnasio. Horario, días y cupo son provisorios: los cambia el admin desde su panel.
 with g as (insert into public.gyms (name) values ('Training Center') returning id)
