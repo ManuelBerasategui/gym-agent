@@ -109,3 +109,9 @@ export function mentionsPain(plain: string): boolean {
   const word = "(?:dolor|duele|dolio|molesta|lesion|mareo|maread)\\w*";
   return new RegExp(word).test(plain.replace(new RegExp(`\\b(?:no (?:me |tengo |siento |tuve )(?:ya |mas )?(?:ningun[ao]? )?|sin (?:ningun[ao]? )?)${word}`, "g"), ""));
 }
+
+/** "Poneme 2 minutos de descanso" pone el reloj; "¿descanso poco con 40 segundos?" es una pregunta para el coach. */
+export function asksForTimer(text: string): boolean {
+  const t = plainExercise(text);
+  return /\b(descanso|timer|temporizador|reloj)\b/.test(t) && (!isQuestion(text) || /\b(pon\w*|arranc\w*|inici\w*|activ\w*|empez\w*|marc\w*)\b/.test(t));
+}

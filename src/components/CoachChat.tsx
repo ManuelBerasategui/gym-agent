@@ -8,6 +8,7 @@ import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
 import { clearConversation, loadConversation, saveConversation } from "@/lib/chat-store";
+import { asksForTimer } from "@/lib/workout-parse";
 import CardioTracker from "./CardioTracker";
 import type { CardioPoint } from "@/types/gym";
 
@@ -109,7 +110,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     const version = ++turnVersion.current;
     setResetNotice(false);
     const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (onRestTimer && /(descanso|timer|temporizador|reloj)/.test(normalized)) {
+    if (onRestTimer && asksForTimer(value)) {
       const timed = wordsToDigits(normalized.replace(/(\d+|[a-z]+)\s+minutos?\s+y\s+medio\b/, "$1 y medio minutos"));
       const clock = timed.match(/\b(\d{1,2}):(\d{2})\b/);
       const minutes = timed.match(/(\d+(?:[.,]\d+)?)\s*(?:minutos?|mins?|m)\b/);

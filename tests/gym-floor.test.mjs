@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "./alias.mjs";
 
-const { finishIntent, isLastExercise, isQuestion, isUndo, mentionsPain, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
+const { asksForTimer, finishIntent, isLastExercise, isQuestion, isUndo, mentionsPain, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
 const { countedExercises, currentSessionExercise, fixDictation, isFirstSetOfDay, isOpenSession } = await import("../src/lib/adaptive.ts");
 const { parseWhen } = await import("../src/lib/booking-chat.ts");
 const { memberAlert } = await import("../src/lib/member-alerts.ts");
@@ -67,4 +67,9 @@ test("cada video apunta a un ejercicio", () => {
 test("distingue dolor de su negación", () => {
   for (const text of ["me duele el hombro", "no puedo me duele la rodilla", "tengo una lesion", "me dolio"]) assert.ok(mentionsPain(text), text);
   for (const text of ["no me duele", "no tengo ninguna lesion", "sin dolor", "hice 8 con 40"]) assert.ok(!mentionsPain(text), text);
+});
+
+test("una pregunta sobre el descanso no pone el reloj", () => {
+  for (const text of ["poneme 2 minutos de descanso", "descanso 90 segundos", "¿me ponés 1 minuto de descanso?"]) assert.ok(asksForTimer(text), text);
+  for (const text of ["¿estoy descansando poco si descanso 40 segundos en sentadilla?", "¿cuánto descanso entre series?"]) assert.ok(!asksForTimer(text), text);
 });
