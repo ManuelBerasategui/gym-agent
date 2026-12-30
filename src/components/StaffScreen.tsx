@@ -74,7 +74,7 @@ function MemberCard({ item: { member: m, alert }, gym, open, onToggle, onChanged
     {open && <div className={css.detail}>
       <p>{m.visits30} {m.visits30 === 1 ? "visita" : "visitas"} en 30 días; {m.visitsPrev30} en los 30 anteriores.{m.shares ? "" : " No comparte sus entrenamientos."}</p>
       {m.stalled.length > 0 && <p>Sin mejorar: {m.stalled.join(", ")}.</p>}
-      <label>Mensaje<textarea rows={3} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <label>Mensaje<textarea rows={4} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} /></label>
       <div className={css.actions}><button className={css.small} aria-pressed={m.following} disabled={busy} onClick={() => void run(() => setFollowing(gym.id, m.userId, !m.following), m.following ? "Ya no te aviso." : "Te aviso antes de que venga.")}>{m.following ? "Dejar de avisarme" : "Avisarme cuando venga"}</button>
         <button className="button button-primary" disabled={busy || !text.trim()} onClick={() => void run(() => sendGymMessage(gym.id, m.userId, text), "Mensaje enviado.")}>Enviar</button></div>
       {(notice || m.lastMessageAt) && <p className={css.muted} role="status">{notice || `Último mensaje: ${slotDay(m.lastMessageAt!)}.`}</p>}

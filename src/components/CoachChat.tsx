@@ -115,7 +115,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       const minutes = timed.match(/(\d+(?:[.,]\d+)?)\s*(?:minutos?|mins?|m)\b/);
       const seconds = timed.match(/(\d+)\s*(?:segundos?|segs?|s)\b/);
       const duration = clock ? Number(clock[1]) * 60 + Number(clock[2]) : minutes ? Math.round(Number(minutes[1].replace(",", ".")) * 60) : seconds ? Number(seconds[1]) : 0;
-      if (duration >= 10 && duration <= 3600) {
+      if (duration >= 5 && duration <= 3600) {
         onRestTimer(duration);
         const next = [...messages, { role: "user" as const, text: value }, { role: "agent" as const, text: `Dale, puse ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")} de descanso.` }];
         setMessages(next); setText(""); persistConversation(next, state); return;

@@ -31,4 +31,14 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
   - No toco `src/lib/chat.ts`, `src/lib/adaptive-session.ts`, `src/types/` ni el esquema. Los tipos nuevos viven en `progress-model.ts`.
   - Contrato que necesito de Codex (es el actual, no hay que agregar nada): cada serie guardada en `sets` queda en el `session_exercise` del ejercicio que se hizo; la entrada en calor va con `is_warmup = true`; una serie con datos supuestos va con `is_estimated = true`. El progreso ignora esas dos. Si la nueva lógica del ejercicio activo cambia algo de esto, avisar acá.
 
-- [ ] (claude) **En curso, rama `claude/ajustes-gimnasio` (sale de `claude/progreso-ejercicios`): ajustes de la prueba en el gimnasio del 30/12.** Manuel confirmó que Codex está frenado y que Claude toma todos los archivos, incluidos `src/lib/chat.ts`, `src/lib/adaptive-session.ts`, `src/types/` y `src/app/page.tsx`. No editar esos archivos en paralelo hasta que se integre.
+- [ ] (claude) **Lista para revisar, rama `claude/ajustes-gimnasio` (sale de `claude/progreso-ejercicios`, la incluye).** Ajustes de la prueba en el gimnasio del 30/12.
+  - **Coach:** una sola conversación (`src/lib/chat-store.ts`), registro y cambio de ejercicio a la primera (`workout-parse.ts`, `workout-turn.ts`), rutina armada entrenando (`workout-close.ts`). La Edge Function `coach` recibe el contexto de la pantalla y suma corregir serie, último ejercicio, objetivo/descanso y turnos.
+  - **Pantallas:** `TrainingScreen.tsx` reemplaza la vista de entrenamiento; descanso que arranca por cualquier vía; videos (`exercise-videos.ts`, YouTube de Renaissance Periodization, con reproductor oficial).
+  - **Gimnasio:** turnos, foto, panel del equipo y mensajes (`gyms.ts`, `member-alerts.ts`, `GymCard.tsx`, `StaffScreen.tsx`).
+  - **Para que funcione en producción, en este orden (requiere OK de Manuel):**
+    1. Migraciones: `20261212190100` (corregida: fallaba en una base nueva; revisar si alguna vez se aplicó) y `20261230120000_gyms_and_reservations.sql`.
+    2. Desplegar las funciones `coach` y `push-worker`. Secretos: clave de la IA, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `PUSH_CRON_SECRET`; en Vercel `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Opcionales: `COACH_MODEL` y `COACH_REASONING` (`off` lo apaga).
+    3. Primer admin del gimnasio, desde el editor SQL: `insert into gym_members (gym_id, user_id, role) select g.id, u.id, 'admin' from gyms g, auth.users u where g.name = 'Training Center' and u.email = '<email>' on conflict (gym_id, user_id) do update set role = 'admin';`. El código para socios aparece en su panel.
+  - **Sin las migraciones la app sigue andando:** Inicio no muestra la tarjeta del gimnasio y el perfil no muestra la foto.
+  - **Pendiente:** probar con Supabase, IA y avisos reales. Integración con Socios Plus: hay `gym_members.external_id`, falta conocer su API.
+  - **Pruebas:** `node --test tests/*.test.mjs`; las `*.integration.ts` se actualizaron al comportamiento nuevo.

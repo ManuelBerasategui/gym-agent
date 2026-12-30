@@ -44,6 +44,7 @@
 .initial{display:grid;place-items:center;background:#e2f8eb;color:#0c6b3f;font-size:18px;font-weight:800}
 .detail{display:grid;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:14px}
 .detail p{margin:0}
+.detail textarea{font-weight:400;resize:vertical}
 .actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .actions>:last-child{min-height:48px;padding:0 22px}
 .code{letter-spacing:3px;font-variant-numeric:tabular-nums}

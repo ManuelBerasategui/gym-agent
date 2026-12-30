@@ -103,3 +103,9 @@ export function splitDoneAndNext(text: string): [string, string] | null {
   const done = text.slice(0, at), next = text.slice(at).replace(/^[\s,.;]+/, "");
   return reportsExercise(done) && !reportsExercise(next) ? [done, next] : null;
 }
+
+/** Dolor o lesión, sin confundirlo con "no me duele" o "no tengo ninguna lesión". Ante la duda, cuenta como dolor. */
+export function mentionsPain(plain: string): boolean {
+  const word = "(?:dolor|duele|dolio|molesta|lesion|mareo|maread)\\w*";
+  return new RegExp(word).test(plain.replace(new RegExp(`\\b(?:no (?:me |tengo |siento |tuve )(?:ya |mas )?(?:ningun[ao]? )?|sin (?:ningun[ao]? )?)${word}`, "g"), ""));
+}

@@ -6,7 +6,7 @@ import { wordsToDigits } from "@/lib/voice";
 import { getPrefs, startSession } from "@/lib/plan";
 import { BUILDING_TITLE, FREE_TITLE, currentSessionExercise, findExercise, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise } from "@/lib/adaptive";
 import { activateExercise, createOpenSession, loadCatalog, recordPerformed, setWarmupDone, skipOthers } from "@/lib/adaptive-session";
-import { closeWorkout } from "@/lib/workout-close";
+import { closeWorkout, savedRoutineText } from "@/lib/workout-close";
 import { finishIntent, isAboutPlan, isAsPlanned, isLastExercise, isNo, isQuestion, isRepeat, isStarting, isUndo, isYes, parseSetAnswer, parseSpokenSet, splitDoneAndNext, unknownWords, type SpokenSet } from "@/lib/workout-parse";
 import { EMPTY_CHAT } from "@/types/gym";
 import type { ChatState, Session, SessionExercise, SetLog, VoiceEntry } from "@/types/gym";
@@ -36,7 +36,7 @@ async function openToday(ctx: ChatContext): Promise<Session> {
 
 export async function closeReply(session: Session): Promise<ChatResult> {
   const { summary, routine } = await closeWorkout(session);
-  const saved = routine ? ` Guardé lo de hoy en tu rutina de ${routine.title.toLowerCase()}, para este día de la semana. La seguimos armando la próxima.` : "";
+  const saved = routine ? ` ${savedRoutineText(routine)}` : "";
   const count = summary.exercises.length;
   return {
     reply: summary.totalSets ? `Listo, cerré el entrenamiento: ${summary.totalSets} ${summary.totalSets === 1 ? "serie" : "series"} en ${count} ${count === 1 ? "ejercicio" : "ejercicios"}.${saved}` : "Listo, cerré el entrenamiento. No quedó ninguna serie anotada.",

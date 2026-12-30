@@ -2,6 +2,8 @@ import type { CoachContext, CoachRequest, CoachResponse } from "@/types/gym";
 
 const round = (n: number) => Math.round(n * 2) / 2; // múltiplos de 0,5 kg
 
+const kg = (n: number) => String(n).replace(".", ",");
+
 function step(weightKg: number) {
   return weightKg >= 20 ? 2.5 : weightKg >= 8 ? 1 : 0.5;
 }
@@ -12,13 +14,13 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
   const weight = lastSet?.weightKg ?? current.targetWeightKg;
   const reps = lastSet?.reps ?? current.targetReps;
   const feel = lastSet?.feel ?? "ok";
-  const missedReps = reps < current.targetReps - 1;
+  const missedReps = current.targetSets > 0 && reps < current.targetReps - 1;
   const left = current.targetSets - current.setsDone;
 
   // Ejercicio sin cantidad de series definida: se sigue hasta que el usuario cambie.
-  if (current.targetSets === 0) return { message: "Serie anotada.", next: { weightKg: weight, reps, restSeconds: current.restSeconds }, source: "rules" };
+  if (current.targetSets === 0 && feel === "ok") return { message: "Serie anotada.", next: { weightKg: weight, reps, restSeconds: current.restSeconds }, source: "rules" };
 
-  if (left <= 0) {
+  if (current.targetSets > 0 && left <= 0) {
     const nextName = ctx.remainingExercises[0];
     return {
       message: nextName
@@ -39,9 +41,9 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
   }
 
   if (feel === "hard" || missedReps) {
-    const w = round(weight - step(weight));
+    const w = Math.max(0, round(weight - step(weight)));
     return {
-      message: `Se sintió pesada. Bajamos a ${w} kg y descansás un poco más.`,
+      message: `Bajamos a ${kg(w)} kg para hacerla con buena técnica.`,
       next: { weightKg: w, reps: current.targetReps, restSeconds: current.restSeconds + 30 },
       source: "rules",
     };
@@ -49,13 +51,13 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
   if (feel === "easy") {
     const w = round(weight + step(weight));
     return {
-      message: `Fácil. Subimos a ${w} kg para la próxima.`,
+      message: `Fácil. Subimos a ${kg(w)} kg para la próxima.`,
       next: { weightKg: w, reps: current.targetReps, restSeconds: Math.max(45, current.restSeconds - 15) },
       source: "rules",
     };
   }
   return {
-    message: `Bien. Mantenemos ${weight} kg, ${left === 1 ? "queda 1 serie" : `quedan ${left} series`}.`,
+    message: `Bien. Mantenemos ${kg(weight)} kg, ${left === 1 ? "queda 1 serie" : `quedan ${left} series`}.`,
     next: { weightKg: weight, reps: current.targetReps, restSeconds: current.restSeconds },
     source: "rules",
   };

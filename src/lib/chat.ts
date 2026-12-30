@@ -7,7 +7,7 @@ import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import { BUILDING_TITLE, countedExercises, currentSessionExercise, fixDictation, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise } from "@/lib/adaptive";
 import { createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
-import { isNo, isQuestion, isYes } from "@/lib/workout-parse";
+import { isNo, isQuestion, isYes, mentionsPain } from "@/lib/workout-parse";
 import { closeReply, workoutTurn } from "@/lib/workout-turn";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
 import { EMPTY_CHAT } from "@/types/gym";
@@ -630,7 +630,7 @@ async function finishEntry(entry: VoiceEntry, session: Session): Promise<ChatRes
 async function generalReply(t: string, session: Session | null): Promise<ChatResult | null> {
   const say = (reply: string, s = session): ChatResult => ({ reply, state: EMPTY_CHAT, session: s });
   if (/^(gracias|genial|dale|ok|joya|buenisimo|perfecto)\b/.test(t) && t.length < 25) return say("¡Vamos! Contame cuando hagas el próximo ejercicio.");
-  if (/(dolor|duele|dolio|molesta|lesion|mareo|mareado)/.test(t)) return say("Pará ahí. No fuerces ese movimiento; si el dolor es fuerte o sigue, consultá a un profesional. Si querés, armamos otra cosa para hoy.");
+  if (mentionsPain(t)) return say("Pará ahí. No fuerces ese movimiento; si el dolor es fuerte o sigue, consultá a un profesional. Si querés, armamos otra cosa para hoy.");
   if (/(cuantos dias|cuantas veces)/.test(t)) return say("Si recién arrancás, 3 días por semana rinden muchísimo: un día entrenás, otro descansás. Cuando te sientas cómodo, pasamos a 4.");
   if (/^(hola|buenas|buen dia|que tal|que onda)\b/.test(t) && t.length < 25) return say("¡Buenas! ¿Qué entrenamos hoy? Te armo una rutina o registramos lo que ya hiciste.");
   // Los datos del perfil (p. ej. "78 kg", "4 días") no son una serie hecha.
@@ -715,7 +715,7 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
   // Si el LLM llegó a guardar algo antes de fallar, no repetimos la acción con las reglas.
   const detail = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null);
   if (detail?.changed) return { reply: "Guardé el cambio, pero se me cortó la respuesta. ¿Seguimos?", state: EMPTY_CHAT, session: await findTodaySession() };
-  const pain = /(dolor|duele|dolio|molesta|lesion|mareo|mareado)/.test(plainExercise(lastText));
+  const pain = mentionsPain(plainExercise(lastText));
   const answer = (pain ? null : await workoutTurn(lastText, state, ctx, true)) ?? await chatTurn(lastText, state, ctx);
   // Sin IA no se contesta cualquier cosa: se dice que no se pudo, y lo que estaba en curso sigue igual.
   if (!pain && isQuestion(lastText) && /^(No te entendí|Todavía no tenés rutina)/.test(answer.reply)) return { reply: "Ahora no puedo responderte eso porque se cortó la conexión con el coach. Igual podés seguir anotando tus series.", state, session: ctx.session };

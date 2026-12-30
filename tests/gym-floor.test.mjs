@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import "./alias.mjs";
 
-const { finishIntent, isLastExercise, isQuestion, isUndo, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
+const { finishIntent, isLastExercise, isQuestion, isUndo, mentionsPain, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
 const { countedExercises, currentSessionExercise, fixDictation, isFirstSetOfDay, isOpenSession } = await import("../src/lib/adaptive.ts");
 const { parseWhen } = await import("../src/lib/booking-chat.ts");
 const { memberAlert } = await import("../src/lib/member-alerts.ts");
@@ -62,4 +62,9 @@ test("avisa al profe por la razón correcta", () => {
 test("cada video apunta a un ejercicio", () => {
   assert.equal(exerciseVideo("Elevaciones laterales"), "OuG1smZTsQQ");
   assert.equal(exerciseVideo("Ejercicio inventado"), null);
+});
+
+test("distingue dolor de su negación", () => {
+  for (const text of ["me duele el hombro", "no puedo me duele la rodilla", "tengo una lesion", "me dolio"]) assert.ok(mentionsPain(text), text);
+  for (const text of ["no me duele", "no tengo ninguna lesion", "sin dolor", "hice 8 con 40"]) assert.ok(!mentionsPain(text), text);
 });

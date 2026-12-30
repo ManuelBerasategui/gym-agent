@@ -42,3 +42,5 @@ export async function closeWorkout(session: Session): Promise<{ summary: Session
   }
   return { summary: await finishSession(session.id), routine };
 }
+
+export const savedRoutineText = (routine: Routine) => `Guardé lo de hoy en tu rutina de ${routine.title.toLowerCase()}, para este día de la semana. La seguimos armando la próxima.`;

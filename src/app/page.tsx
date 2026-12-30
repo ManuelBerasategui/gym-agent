@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { currentSessionExercise } from "@/lib/adaptive";
 import { activateExercise, setWarmupDone } from "@/lib/adaptive-session";
 import { clearConversation } from "@/lib/chat-store";
-import { closeWorkout } from "@/lib/workout-close";
+import { closeWorkout, savedRoutineText } from "@/lib/workout-close";
 import ProfileGym from "@/components/ProfileGym";
 import StaffScreen from "@/components/StaffScreen";
 import TrainingScreen from "@/components/TrainingScreen";
@@ -233,10 +233,12 @@ export default function Home() {
   }
 
   /** El coach ya cerró la sesión: solo se muestra el resumen. */
-  async function showSummary() {
+  async function showSummary(reply: string) {
     if (!session) return;
     const closed = await loadSession(session.id).catch(() => null);
-    if (closed) finishLocally(summarize(closed));
+    if (!closed) return;
+    const base = summarize(closed), saved = reply.indexOf("Guardé lo de hoy");
+    finishLocally(saved >= 0 ? { ...base, message: reply.slice(saved) } : base);
   }
 
   /** Hace un cambio en el entrenamiento mostrando que está guardando y el error, si hay. */
@@ -427,12 +429,12 @@ export default function Home() {
   const homeHeader = <TopBar name={userName} onProfile={openProfile} />;
   const bottomNav = <BottomNav page={page} features={features} onNavigate={navigate} />;
 
-  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{summary.exercises.every((item) => item.modality === "cardio") ? `${summary.exercises.reduce((total, item) => total + item.bestReps, 0)}′` : new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividad" : "kg movidos"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? `${item.bestReps} min` : item.modality === "calisthenics" ? `${item.bestReps} repeticiones` : `${item.sets} series ${item.improved ? "· mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? `Próxima vez: ${item.nextTargetReps} min` : item.modality === "calisthenics" ? `Próxima vez: ${item.nextTargetReps} repeticiones` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
+  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{summary.exercises.every((item) => item.modality === "cardio") ? `${summary.exercises.reduce((total, item) => total + item.bestReps, 0)}′` : new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividad" : "kg movidos"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? `${item.bestReps} min` : item.modality === "calisthenics" ? `${item.bestReps} repeticiones` : `${item.sets} ${item.sets === 1 ? "serie" : "series"} ${item.improved ? "· mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? `Próxima vez: ${item.nextTargetReps} min` : item.modality === "calisthenics" ? `Próxima vez: ${item.nextTargetReps} repeticiones` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
     applySession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
-    }} onStartTraining={() => void startToday()} onViewRoutine={() => navigate("routine")} onRestTimer={session ? (seconds) => persistRest(seconds, true) : undefined} onFinished={() => void showSummary()}
+    }} onStartTraining={() => void startToday()} onViewRoutine={() => navigate("routine")} onRestTimer={session ? (seconds) => persistRest(seconds, true) : undefined} onFinished={(reply) => void showSummary(reply)}
     initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} />{bottomNav}</main>;
 
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen todaySession={session} allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
@@ -448,14 +450,14 @@ export default function Home() {
   if (page === "training" && session) return <>
     <TrainingScreen session={session} rest={{ left: restLeft, running: timerRunning, started: restStarted }} showTimer={visible?.timer !== false} showCoach={features.coach}
       busy={saving} error={error} tip={coachMessage} alertsOn={alertsOn}
-      onBack={() => navigate("today")} onCoach={() => setTrainingCoachOpen(true)} onLog={saveSet} onFinish={() => void change(async () => finishLocally((await closeWorkout(session)).summary))}
+      onBack={() => navigate("today")} onCoach={() => setTrainingCoachOpen(true)} onLog={saveSet} onFinish={() => void change(async () => { const r = await closeWorkout(session); finishLocally(r.routine ? { ...r.summary, message: savedRoutineText(r.routine) } : r.summary); })}
       onFeel={(feel) => void change(async () => { const r = await rateLastSet(session, feel); applySession(r.session); setCoachMessage(r.message); })}
       onWarmup={(done) => void change(async () => { const last = session.exercises.find((e) => e.sets.length); if (last) applySession(await setWarmupDone(session, last.id, done)); })}
       onSwap={() => void change(async () => { const active = currentSessionExercise(session); if (!active) return; const r = await swapExercise(active.id); applySession(r.session); setCoachMessage(r.message); })}
       onPick={(e) => void change(async () => applySession((await activateExercise(session, e.exercise, boot?.brief.templateKey)).session))}
       onRest={(seconds, running) => persistRest(seconds, running)} onSkipRest={resetRest} onEnableAlerts={enableRestAlerts} />
     {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach"><CoachChat onClose={() => setTrainingCoachOpen(false)} boot={boot} session={session}
-      onSession={(next) => { applySession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onRestTimer={(seconds) => persistRest(seconds, true)} onFinished={() => void showSummary()}
+      onSession={(next) => { applySession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onRestTimer={(seconds) => persistRest(seconds, true)} onFinished={(reply) => void showSummary(reply)}
       initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} /></section>}
   </>;
 
