@@ -12,6 +12,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import ClassesScreen from "@/components/ClassesScreen";
 import CoachChat from "@/components/CoachChat";
 import AccountAccess from "@/components/AccountAccess";
+import Register from "@/components/Register";
+import { hasAccount } from "@/lib/account";
 import FoodScreen from "@/components/FoodScreen";
 import Landing from "@/components/Landing";
 import { BottomNav, featuresOf, TopBar, type AppPage, type Features } from "@/components/AppShell";
@@ -23,10 +25,13 @@ import css from "@/components/Structure.module.css";
 import { demoRequested, loadDemoHistory } from "@/lib/demo";
 import { bootAgent, getCalendar } from "@/lib/agent";
 import { loadSession, logSet, rateLastSet, summarize, swapExercise } from "@/lib/gym";
-import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
+import { getPrefs, saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
 import { routineToToday } from "@/lib/routines";
 import { cancelRestNotification, disablePushNotifications, enablePushNotifications, hasDevicePush, pushSupported, scheduleRestNotification } from "@/lib/push";
 import type { AgentBoot, CalendarDay, DayKey, Session, SessionExercise, SessionSummary, TemplateKey, UserPrefs } from "@/types/gym";
+
+/** Entró desde el enlace de "Olvidé mi contraseña". Se mira al cargar: Supabase limpia la dirección enseguida. */
+const RECOVERING = typeof window !== "undefined" && window.location.hash.includes("type=recovery");
 
 type Page = AppPage;
 type Goal = "strength" | "hypertrophy" | "endurance";
@@ -70,6 +75,8 @@ function datePart(date: string) { return Number(date.slice(8, 10)); }
 export default function Home() {
   const [surveyChecked, setSurveyChecked] = useState(false);
   const [surveyDone, setSurveyDone] = useState(false);
+  const [registered, setRegistered] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [surveyStep, setSurveyStep] = useState(0);
   const [survey, setSurvey] = useState<Survey>(INITIAL_SURVEY);
   const [surveyError, setSurveyError] = useState("");
@@ -118,7 +125,8 @@ export default function Home() {
           setSurveyDone(true);
         } else if (demoRequested()) setSurveyDone(true);
       } catch { /* Si el navegador no permite guardar localmente, mostramos la encuesta. */ }
-      setSurveyChecked(true);
+      setRecovering(RECOVERING);
+      void hasAccount().then(setRegistered).catch(() => undefined).finally(() => setSurveyChecked(true));
       setAlertsOn(typeof Notification !== "undefined" && Notification.permission === "granted");
     }, 0);
     return () => window.clearTimeout(timer);
@@ -350,6 +358,16 @@ export default function Home() {
     window.scrollTo(0, 0);
   }
 
+  /** Entró con una cuenta que ya existe: si tiene la encuesta hecha, no se la repite (ni se le pisa la semana). */
+  async function openAccount() {
+    const { profile } = await getPrefs();
+    setRegistered(true);
+    if (!profile.name) return;
+    const known: Survey = { ...INITIAL_SURVEY, name: profile.name, heightCm: String(profile.heightCm ?? ""), weightKg: String(profile.weightKg ?? "") };
+    try { window.localStorage.setItem("gym-agent-onboarding-v1", JSON.stringify(known)); } catch { /* Sigue en esta sesión. */ }
+    setSurvey(known); setLoading(true); setSurveyDone(true);
+  }
+
   async function submitSurvey() {
     setSurveyError("");
     if (surveyStep === 0 && !survey.name.trim()) { setSurveyError("Decinos cómo te llamás."); return; }
@@ -420,7 +438,9 @@ export default function Home() {
   }
 
   if (!surveyChecked) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><div className="loading-state"><span className="loading-mark" /><p>Un segundo…</p></div></main>;
+  if (recovering) return <main className="phone-app survey-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><section className="survey-content"><AccountAccess recovering /><button className="button button-primary full-button" onClick={() => { window.location.href = window.location.pathname; }}>Ir a la app</button></section></main>;
   if (!surveyDone && !started) return <Landing onStart={() => { setStarted(true); window.scrollTo(0, 0); }} />;
+  if (!surveyDone && !registered) return <Register initialName={survey.name} onSignedIn={openAccount} onCreated={(name) => { setSurvey((current) => ({ ...current, name })); setRegistered(true); setSurveyStep(1); window.scrollTo(0, 0); }} />;
   if (!surveyDone) return renderSurvey();
   if (loading && !boot) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><div className="loading-state"><span className="loading-mark" /><p>Cargando tu día…</p></div></main>;
   if (error && !boot) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><section className="empty-state"><span className="state-icon">!</span><p className="section-kicker">NO PUDIMOS CARGARLO</p><h1>Probemos de nuevo.</h1><p className="state-copy">{error}</p><button className="button button-primary full-button" onClick={() => { setError(""); setLoading(true); setBootAttempt((attempt) => attempt + 1); }}>Reintentar</button></section></main>;

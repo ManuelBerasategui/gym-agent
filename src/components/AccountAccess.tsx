@@ -1,20 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { accountError, secret, signOut, validDni } from "@/lib/account";
 import { supabase } from "@/lib/supabase";
 import styles from "./AccountAccess.module.css";
 
 const PENDING_LINK_KEY = "gym-agent-account-link-pending-v1";
-
-/** El DNI puede venir con puntos o espacios. Una contraseña que no es solo números queda como está. */
-const secret = (value: string) => /^[\d.\s]+$/.test(value) ? value.replace(/\D/g, "") : value;
-function plainError(message: string): string {
-  const m = message.toLowerCase();
-  if (m.includes("invalid login")) return "El email o el DNI no coinciden.";
-  if (m.includes("already") && m.includes("regist")) return "Ese email ya tiene cuenta. Tocá “Ya tengo una cuenta” para entrar.";
-  if (m.includes("identity") || m.includes("manual")) return "Todavía no se puede crear la cuenta desde acá. Avisale a Manuel.";
-  return message;
-}
 
 type AuthUser = {
   email?: string;
@@ -23,12 +14,12 @@ type AuthUser = {
 };
 
 /** Crea una cuenta vinculando el usuario anónimo actual, para conservar su historial. */
-export default function AccountAccess() {
+export default function AccountAccess({ recovering = false }: { recovering?: boolean }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [mode, setMode] = useState<"account" | "sign-in" | "new-password">("account");
+  const [mode, setMode] = useState<"account" | "sign-in" | "new-password">(recovering ? "new-password" : "account");
   const [pendingLink, setPendingLink] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -56,7 +47,7 @@ export default function AccountAccess() {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
-      if (mode === "account" && !pendingLink && !/^\d{7,8}$/.test(secret(password))) throw new Error("Revisá el DNI: tiene que tener 7 u 8 números.");
+      if (mode === "account" && !pendingLink && !validDni(password)) throw new Error("Revisá el DNI: tiene que tener 7 u 8 números.");
       if (mode === "new-password") {
         const { error: passwordError } = await supabase.auth.updateUser({ password });
         if (passwordError) throw passwordError;
@@ -89,7 +80,7 @@ export default function AccountAccess() {
         window.location.reload();
       }
     } catch (cause) {
-      setError(plainError(cause instanceof Error ? cause.message : "No pudimos completar el acceso."));
+      setError(accountError(cause));
     } finally { setBusy(false); }
   }
 
@@ -100,7 +91,7 @@ export default function AccountAccess() {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
       if (resetError) throw resetError;
       setNotice("Te mandamos un enlace para cambiar la contraseña.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "No pudimos enviar el enlace."); }
+    } catch (cause) { setError(accountError(cause)); }
     finally { setBusy(false); }
   }
 
@@ -112,7 +103,7 @@ export default function AccountAccess() {
     <p className={styles.muted}>La sesión queda abierta en este celular.</p>
     {notice && <p className={styles.notice} role="status">{notice}</p>}
     <button className={styles.secondary} disabled={busy} onClick={() => { setMode("new-password"); setPassword(""); setError(""); setNotice(""); }}>Cambiar contraseña</button>
-    <button className={styles.secondary} disabled={busy} onClick={async () => { await supabase.auth.signOut(); window.location.reload(); }}>Cerrar sesión</button>
+    <button className={styles.secondary} disabled={busy} onClick={async () => { await signOut(); window.location.reload(); }}>Cerrar sesión</button>
   </section>;
 
   const needsPassword = mode === "new-password" || (pendingLink && user && !user.is_anonymous && Boolean(user.email_confirmed_at));
@@ -123,7 +114,7 @@ export default function AccountAccess() {
       {!needsPassword && <label>Email<input type="email" autoComplete="email" inputMode="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="vos@correo.com" /></label>}
       {(mode === "sign-in" || mode === "account" || needsPassword) && <label>{mode === "new-password" ? "Contraseña nueva" : "DNI"}<input type="password" inputMode={mode === "account" ? "numeric" : undefined} autoComplete={needsPassword || mode === "account" ? "new-password" : "current-password"} minLength={6} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === "new-password" ? "Al menos 6 caracteres" : mode === "sign-in" ? "Tu DNI, o la clave que elegiste" : "Tu DNI, sin puntos"} /></label>}
       <button className={styles.primary} disabled={busy}>{busy ? "Un segundo…" : needsPassword ? mode === "new-password" ? "Actualizar contraseña" : "Guardar contraseña" : mode === "account" ? "Crear cuenta" : "Ingresar"}</button>
-      {mode === "new-password" && user?.email && !window.location.hash.includes("recovery") && <button type="button" className={styles.link} onClick={() => { setMode("account"); setError(""); }}>Volver</button>}
+      {mode === "new-password" && user?.email && !recovering && <button type="button" className={styles.link} onClick={() => { setMode("account"); setError(""); }}>Volver</button>}
       {mode === "sign-in" && <button type="button" className={styles.link} disabled={busy} onClick={() => void resetPassword()}>Olvidé mi contraseña</button>}
     </form>}
     {!needsPassword && !(pendingLink && !needsPassword) && <button className={styles.link} onClick={() => { setMode(mode === "account" ? "sign-in" : "account"); setError(""); setNotice(""); }}>{mode === "account" ? "Ya tengo una cuenta" : "Crear una cuenta nueva"}</button>}

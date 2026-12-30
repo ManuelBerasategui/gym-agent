@@ -49,3 +49,4 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - **Acceso:** email + DNI como contraseña. **Sin código del gimnasio.** `join_gym` y `gym_join_code` siguen en la base, sin uso en la app.
 - **Avisos:** claves cargadas en Supabase y Vercel; `push-worker` responde 200. Falta probarlos en un celular.
 - El texto de `supabase/functions/coach/index.ts` sobre el código ya está publicado (coach v20, 30/12).
+- **Registro al empezar** (`Register.tsx`, `src/lib/account.ts`): usuario, email y DNI antes de la encuesta. Entrar con una cuenta existente saltea la encuesta. Requiere apagar "Confirm email" en Supabase (Authentication > Sign In / Providers > Email); si queda prendido, el socio tiene que confirmar el email antes de entrar.
