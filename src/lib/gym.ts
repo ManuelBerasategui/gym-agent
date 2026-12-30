@@ -223,6 +223,22 @@ export async function logSet(input: LogSetInput): Promise<{ set: SetLog; decisio
   return { set, decision, session };
 }
 
+/** Cómo salió la última serie. Con eso se ajusta el peso de la próxima. */
+export async function rateLastSet(session: Session, feel: Feel): Promise<{ session: Session; message: string }> {
+  await ensureAuth();
+  const last = session.exercises.flatMap((exercise) => exercise.sets.map((set) => ({ exercise, set }))).sort((a, b) => b.set.createdAt.localeCompare(a.set.createdAt))[0];
+  if (!last) return { session, message: "" };
+  const { error } = await supabase.from("sets").update({ feel }).eq("id", last.set.id);
+  if (error) throw new Error(error.message);
+  const decision = await askCoach({ kind: "after_set", context: buildCoachContext(session, last.exercise.id, { ...last.set, feel }) });
+  if (decision.next) {
+    const { error: targetError } = await supabase.from("session_exercises")
+      .update({ target_weight_kg: decision.next.weightKg, target_reps: decision.next.reps, rest_seconds: Math.max(0, last.exercise.restSeconds) }).eq("id", last.exercise.id);
+    if (targetError) throw new Error(targetError.message);
+  }
+  return { session: await loadSession(session.id), message: decision.next && feel !== "ok" ? decision.message : "" };
+}
+
 /** "Máquina ocupada": cambia el ejercicio por uno equivalente (mismo swapGroup). */
 export async function swapExercise(sessionExerciseId: string): Promise<{ session: Session; message: string }> {
   await ensureAuth();
@@ -325,7 +341,11 @@ export async function finishSession(sessionId: string): Promise<SessionSummary> 
     .from("sessions")
     .update({ status: "finished", finished_at: new Date().toISOString() })
     .eq("id", sessionId);
+  return summarize(session);
+}
 
+/** Resumen de un entrenamiento: lo hecho, lo que mejoró y con cuánto arrancar la próxima. */
+export function summarize(session: Session): SessionSummary {
   const done = session.exercises.filter((e) => e.sets.length > 0);
   const exercises = done.map((e) => {
     const best = Math.max(...e.sets.map((s) => s.weightKg));
@@ -346,8 +366,8 @@ export async function finishSession(sessionId: string): Promise<SessionSummary> 
   const totalVolumeKg = Math.round(done.reduce((n, e) => n + e.sets.reduce((v, s) => v + s.weightKg * s.reps, 0), 0));
   const improvedCount = exercises.filter((e) => e.improved).length;
   return {
-    sessionId,
-    durationMinutes: Math.max(1, Math.round((Date.now() - new Date(session.startedAt).getTime()) / 60000)),
+    sessionId: session.id,
+    durationMinutes: Math.max(1, Math.round(((session.finishedAt ? new Date(session.finishedAt).getTime() : Date.now()) - new Date(session.startedAt).getTime()) / 60000)),
     totalSets,
     totalVolumeKg,
     exercises,

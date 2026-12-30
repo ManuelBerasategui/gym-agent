@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import css from "./Structure.module.css";
 
-export type AppPage = "today" | "calendar" | "coach" | "food" | "history" | "preferences" | "training" | "routine";
+export type AppPage = "today" | "calendar" | "coach" | "food" | "history" | "preferences" | "training" | "routine" | "gym";
 export type Features = { coach: boolean; food: boolean; calendar: boolean; history: boolean };
 
 /** Lee qué secciones quiere usar. Lo que no está guardado cuenta como activado. */
@@ -30,6 +30,9 @@ const ICONS: Record<string, ReactNode> = {
   history: <><path d="M4 19V5m0 14h17" /><path d="m7 15 4-4 3 2 6-7" /><path d="M16 6h4v4" /></>,
   coach: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-5.5a7.5 7.5 0 1 1 17-4Z" /><path d="M8 12h.01M12 12h.01M16 12h.01" strokeWidth="2.6" /></>,
 };
+
+/** El mismo ícono del coach en todas las pantallas. */
+export function CoachIcon() { return <svg viewBox="0 0 24 24" aria-hidden="true">{ICONS.coach}</svg>; }
 
 /** Barra inferior: dos secciones a cada lado y el coach destacado en el centro. */
 export function BottomNav({ page, features, onNavigate }: { page: AppPage; features: Features; onNavigate: (page: AppPage) => void }) {

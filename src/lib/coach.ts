@@ -15,6 +15,9 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
   const missedReps = reps < current.targetReps - 1;
   const left = current.targetSets - current.setsDone;
 
+  // Ejercicio sin cantidad de series definida: se sigue hasta que el usuario cambie.
+  if (current.targetSets === 0) return { message: "Serie anotada.", next: { weightKg: weight, reps, restSeconds: current.restSeconds }, source: "rules" };
+
   if (left <= 0) {
     const nextName = ctx.remainingExercises[0];
     return {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import type { Features } from "./AppShell";
 import css from "./Structure.module.css";
 
@@ -9,11 +9,9 @@ type Step = { target: string; title: string; text: string };
 
 function stepsFor(f: Features): Step[] {
   return [
-    { target: "week", title: "Tu semana", text: f.calendar ? "Los días con tilde son los que ya entrenaste. Tocá la semana para ver el calendario." : "Los días con tilde son los que ya entrenaste." },
-    ...(f.coach ? [{ target: "nav-coach", title: "Hablá con tu coach", text: "Empezá por acá: contale la rutina que ya tenés o pedile que te arme una con tus datos. Después le contás qué hiciste y lo anota." }] : []),
-    ...(f.food ? [{ target: "nav-food", title: "Comida", text: "Anotá qué comiste y te mostramos calorías y proteínas." }] : []),
-    ...(f.history ? [{ target: "nav-history", title: "Tu progreso", text: "Gráficos de cómo venís: constancia, músculos y comida." }] : []),
-    { target: "profile", title: "Tu perfil", text: "Desde acá cambiás tus datos y activás más funciones cuando quieras." },
+    { target: "week", title: "Tu semana", text: "Los días con tilde son los que ya entrenaste." },
+    ...(f.history ? [{ target: "nav-history", title: "Tu progreso", text: "Cómo venís en cada ejercicio, semana a semana." }] : []),
+    ...(f.coach ? [{ target: "nav-coach", title: "Tu coach", text: "Todo pasa por acá: arma tu rutina, anota lo que hacés y te responde lo que quieras. Hablale o escribile." }] : []),
   ];
 }
 
@@ -24,20 +22,22 @@ export default function Tour({ features, onDone }: { features: Features; onDone:
   const [rect, setRect] = useState<DOMRect | null>(null);
   const step = steps[index];
 
-  const measure = useCallback(() => {
-    const el = document.querySelector(`[data-tour="${step.target}"]`);
+  const target = step.target;
+  const measure = useEffectEvent(() => {
+    const el = document.querySelector(`[data-tour="${target}"]`);
     if (!el) { setRect(null); return; }
     el.scrollIntoView({ block: "nearest" });
     const r = [el, ...el.querySelectorAll("*")].map((n) => n.getBoundingClientRect()).filter((x) => x.width && x.height);
     const top = Math.min(...r.map((x) => x.top)), left = Math.min(...r.map((x) => x.left));
     setRect(new DOMRect(left, top, Math.max(...r.map((x) => x.right)) - left, Math.max(...r.map((x) => x.bottom)) - top));
-  }, [step.target]);
+  });
 
-  useLayoutEffect(() => { const id = requestAnimationFrame(measure); return () => cancelAnimationFrame(id); }, [measure]);
+  useLayoutEffect(() => { const id = requestAnimationFrame(measure); return () => cancelAnimationFrame(id); }, [target]);
   useEffect(() => {
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [measure]);
+    const onResize = () => measure();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const finish = () => { try { window.localStorage.setItem(TOUR_KEY, "1"); } catch { /* sigue igual */ } onDone(); };
   const last = index === steps.length - 1;
@@ -52,7 +52,7 @@ export default function Tour({ features, onDone }: { features: Features; onDone:
       <p>{step.text}</p>
       <div>
         {!last && <button className={css.tourSkip} onClick={finish}>Saltear</button>}
-        <button className={css.tourNext} onClick={() => (last ? finish() : setIndex((i) => i + 1))}>{last ? "Empezar" : "Siguiente"}</button>
+        <button className={css.tourNext} onClick={() => (last ? finish() : setIndex((i) => i + 1))}>{last ? "Hablar con el coach" : "Siguiente"}</button>
       </div>
     </div>
   </div>;

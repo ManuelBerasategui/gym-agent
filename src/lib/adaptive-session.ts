@@ -1,75 +1,103 @@
 import { supabase } from "@/lib/supabase";
-import { ensureAuth, loadSession } from "@/lib/gym";
-import { matchCatalog, replacementFor } from "@/lib/adaptive";
+import { ensureAuth, loadPrevious, loadSession } from "@/lib/gym";
+import { isOpenSession, matchCatalog, replacementFor } from "@/lib/adaptive";
 import type { Exercise, RoutineItem, Session, SessionExercise, TemplateKey } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export async function findReportedExercise(text: string): Promise<Exercise | null> {
-  const { data: catalog, error } = await supabase.from("exercises").select("*");
+let catalogCache: { at: number; items: Exercise[] } | null = null;
+/** Catálogo de ejercicios, guardado un minuto para no pedirlo en cada mensaje. */
+export async function loadCatalog(): Promise<Exercise[]> {
+  if (catalogCache && Date.now() - catalogCache.at < 60000) return catalogCache.items;
+  const { data, error } = await supabase.from("exercises").select("*");
   if (error) throw new Error(error.message);
-  const exercises: Exercise[] = (catalog ?? []).map((r: any) => ({ id: r.id, name: r.name, muscleGroup: r.muscle_group,
+  const items: Exercise[] = (data ?? []).map((r: any) => ({ id: r.id, name: r.name, muscleGroup: r.muscle_group,
     swapGroup: r.swap_group, defaultSets: r.default_sets, defaultReps: r.default_reps, defaultWeightKg: Number(r.default_weight_kg),
     restSeconds: r.rest_seconds, aliases: r.aliases ?? [], modality: r.modality, equipment: r.equipment }));
-  return matchCatalog(text, exercises);
+  catalogCache = { at: Date.now(), items };
+  return items;
 }
 
-export async function resolvePerformed(text: string, session: Session | null, preferred?: TemplateKey | null, options: { replaceUnstarted?: boolean } = {}): Promise<{ session: Session; exercise: SessionExercise; planned: boolean } | null> {
+export async function findReportedExercise(text: string): Promise<Exercise | null> {
+  return matchCatalog(text, await loadCatalog());
+}
+
+/** Sesión de hoy sin lista cerrada de ejercicios. */
+export async function createOpenSession(title: string): Promise<Session> {
   const uid = await ensureAuth();
-  const [incoming, { data: routines, error: routineError }] = await Promise.all([
-    findReportedExercise(text), supabase.from("user_routines").select("key,items").eq("user_id", uid),
-  ]);
-  if (routineError) throw new Error(routineError.message);
-  if (!incoming) return null;
-  const ordered = [...(routines ?? [])].sort((a, b) => Number(b.key === preferred) - Number(a.key === preferred));
-  const matches = ordered.flatMap((r) => (r.items as RoutineItem[]).filter((i) => i.exerciseId === incoming.id));
-  const target = matches[0];
-  let sid = session?.id;
-  if (!sid) {
-    const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title: "Entrenamiento libre" }).select("id").single();
-    if (error || !data) throw new Error(error?.message ?? "No pude iniciar el entrenamiento.");
-    sid = data.id;
-    session = await loadSession(sid!);
-  }
-  const existing = session!.exercises.find((e) => e.exercise.id === incoming.id);
-  const planned = Boolean(target || (existing && existing.targetSets > 0));
-  const targetSets = target?.sets ?? (planned ? existing!.targetSets : incoming.modality === "cardio" ? 1 : 0);
-  const values = { exercise_id: incoming.id, target_sets: targetSets, stopped_early: false, target_reps: target?.reps ?? existing?.targetReps ?? incoming.defaultReps,
-    target_weight_kg: target?.weightKg ?? existing?.targetWeightKg ?? 0, rest_seconds: incoming.restSeconds };
-  let id: string;
+  const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title }).select("id").single();
+  if (error || !data) throw new Error(error?.message ?? "No pude iniciar el entrenamiento.");
+  return loadSession(data.id);
+}
+
+export type Activated = { session: Session; exercise: SessionExercise; /** Ejercicio pendiente al que reemplazó. */ replaced: string | null; /** Ya sabemos con cuánto peso lo hace. */ knownWeight: boolean };
+
+/**
+ * Deja `incoming` como el ejercicio actual. Si ya estaba en la sesión solo cambia el orden: no toca
+ * el peso ni las repeticiones que el usuario ya dijo hoy. Si no estaba, ocupa el lugar de un pendiente
+ * parecido para que la sesión no se alargue.
+ */
+export async function activateExercise(session: Session, incoming: Exercise, preferred?: TemplateKey | null): Promise<Activated> {
+  const uid = await ensureAuth();
+  const front = Math.min(0, ...session.exercises.map((e) => e.position)) - 1;
+  const existing = session.exercises.find((e) => e.exercise.id === incoming.id);
   if (existing) {
-    id = existing.id;
-    const { error } = await supabase.from("session_exercises").update(values).eq("id", id);
+    const isFront = session.exercises.every((e) => e.id === existing.id || e.position > existing.position);
+    if (!isFront || existing.stoppedEarly) {
+      const { error } = await supabase.from("session_exercises").update({ position: isFront ? existing.position : front, stopped_early: false }).eq("id", existing.id);
+      if (error) throw new Error(error.message);
+      session = await loadSession(session.id);
+    }
+    return { session, exercise: session.exercises.find((e) => e.id === existing.id)!, replaced: null, knownWeight: true };
+  }
+
+  const open = isOpenSession(session);
+  const ids = session.exercises.map((e) => e.id);
+  const [{ data: routines, error: routineError }, previous, logged] = await Promise.all([
+    supabase.from("user_routines").select("key,items").eq("user_id", uid),
+    loadPrevious(session.id),
+    // La vista de sesión omite las entradas en calor. También hay que conservarlas.
+    ids.length ? supabase.from("sets").select("session_exercise_id").in("session_exercise_id", ids) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (routineError || logged.error) throw new Error((routineError ?? logged.error)!.message);
+  const target = [...(routines ?? [])].sort((a, b) => Number(b.key === preferred) - Number(a.key === preferred))
+    .flatMap((r) => r.items as RoutineItem[]).find((item) => item.exerciseId === incoming.id);
+  const last = previous.get(incoming.id);
+  const noLoad = incoming.modality === "calisthenics" || incoming.modality === "cardio";
+  const values = {
+    exercise_id: incoming.id, stopped_early: false, position: front, rest_seconds: incoming.restSeconds,
+    target_sets: incoming.modality === "cardio" ? 1 : open ? 0 : target?.sets ?? incoming.defaultSets,
+    target_reps: target?.reps ?? last?.reps ?? incoming.defaultReps,
+    target_weight_kg: noLoad ? 0 : last?.weightKg ?? target?.weightKg ?? incoming.defaultWeightKg,
+  };
+  const protectedIds = new Set((logged.data ?? []).map((r: any) => r.session_exercise_id as string));
+  const replace = open ? null : replacementFor(incoming, session.exercises, protectedIds);
+  let id = replace?.id;
+  if (replace) {
+    // Solo se reemplaza una fila sin series. La rutina guardada queda intacta.
+    const { error } = await supabase.from("session_exercises").update(values).eq("id", replace.id).eq("session_id", session.id);
     if (error) throw new Error(error.message);
   } else {
-    // La vista de sesión omite las entradas en calor. También hay que conservarlas.
-    const ids = session!.exercises.map((e) => e.id);
-    const { data: logged, error: loggedError } = ids.length
-      ? await supabase.from("sets").select("session_exercise_id").in("session_exercise_id", ids)
-      : { data: [], error: null };
-    if (loggedError) throw new Error(loggedError.message);
-    const protectedIds = new Set((logged ?? []).map((r) => r.session_exercise_id));
-    const replace = options.replaceUnstarted === false ? null : replacementFor(incoming, session!.exercises, protectedIds);
-    if (replace) {
-      // Solo reemplazamos una fila sin series. La rutina general queda intacta.
-      const { error } = await supabase.from("session_exercises").update(values).eq("id", replace.id).eq("session_id", sid!);
-      if (error) throw new Error(error.message);
-      id = replace.id;
-    } else {
-      const position = Math.max(0, ...session!.exercises.map((e) => e.position)) + 1;
-      const { data, error } = await supabase.from("session_exercises").insert({ ...values, session_id: sid!, user_id: uid, position }).select("id").single();
-      if (error || !data) throw new Error(error?.message ?? "No pude agregar el ejercicio.");
-      id = data.id;
-    }
+    const { data, error } = await supabase.from("session_exercises").insert({ ...values, session_id: session.id, user_id: uid }).select("id").single();
+    if (error || !data) throw new Error(error?.message ?? "No pude agregar el ejercicio.");
+    id = data.id;
   }
-  // La posición activa queda primero entre los pendientes, también al recargar la app.
-  const selected = session!.exercises.find((e) => e.id === id);
-  const firstPosition = Math.min(0, ...session!.exercises.map((e) => e.position));
-  if (!selected || selected.position > firstPosition) {
-    const { error } = await supabase.from("session_exercises").update({ position: firstPosition - 1 }).eq("id", id);
-    if (error) throw new Error(error.message);
-  }
-  const updated = await loadSession(sid!);
-  return { session: updated, exercise: updated.exercises.find((e) => e.id === id)!, planned };
+  const updated = await loadSession(session.id);
+  return { session: updated, exercise: updated.exercises.find((e) => e.id === id)!, replaced: replace?.exercise.name ?? null, knownWeight: noLoad || Boolean(last || target?.weightKg) };
+}
+
+/** Saltea todo lo que falta, menos un ejercicio: "este es el último". */
+export async function skipOthers(session: Session, keepId: string | null): Promise<Session> {
+  const ids = session.exercises.filter((e) => e.id !== keepId && !e.stoppedEarly && (e.targetSets === 0 ? !e.sets.length : e.sets.length < e.targetSets)).map((e) => e.id);
+  if (!ids.length) return session;
+  const { error } = await supabase.from("session_exercises").update({ stopped_early: true }).in("id", ids).eq("session_id", session.id);
+  if (error) throw new Error(error.message);
+  return loadSession(session.id);
+}
+
+export async function resolvePerformed(text: string, session: Session | null, preferred?: TemplateKey | null): Promise<{ session: Session; exercise: SessionExercise } | null> {
+  const incoming = await findReportedExercise(text);
+  if (!incoming) return null;
+  return activateExercise(session ?? await createOpenSession("Entrenamiento libre"), incoming, preferred);
 }
 
 export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean; warmup?: boolean } = {}): Promise<Session> {
@@ -90,22 +118,6 @@ export async function recordPerformed(session: Session, exercise: SessionExercis
 
 export async function setWarmupDone(session: Session, id: string, done: boolean): Promise<Session> {
   const { error } = await supabase.from("session_exercises").update({ warmup_checked: true, warmup_done: done }).eq("id", id).eq("session_id", session.id);
-  if (error) throw new Error(error.message);
-  return loadSession(session.id);
-}
-
-/** Confirma el cambio de ejercicio y mantiene el objetivo original para la próxima sesión. */
-export async function finishForSwitch(session: Session, id: string, completed: boolean): Promise<Session> {
-  const exercise = session.exercises.find((e) => e.id === id);
-  if (!exercise) throw new Error("No encontré el ejercicio anterior.");
-  const last = exercise.sets.at(-1);
-  if (completed && exercise.targetSets > exercise.sets.length) {
-    return recordPerformed(session, exercise, exercise.targetSets - exercise.sets.length,
-      last?.reps ?? exercise.targetReps, last?.weightKg ?? exercise.targetWeightKg, { estimated: true });
-  }
-  const { error } = await supabase.from("session_exercises").update({
-    stopped_early: !completed, ...(completed && !exercise.targetSets ? { target_sets: exercise.sets.length } : {}),
-  }).eq("id", id);
   if (error) throw new Error(error.message);
   return loadSession(session.id);
 }

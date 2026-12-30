@@ -38,7 +38,7 @@ insert into public.exercises (name, muscle_group, swap_group, default_sets, defa
  ('Remo ergómetro','Cardio','cardio_row',1,15,0,0,null,array['remo indoor','máquina de remo'],'cardio','machine'),
  ('Cuerda','Cardio','cardio_rope',1,10,0,0,null,array['saltar la soga','comba'],'cardio','bodyweight'),
  ('Natación','Cardio','cardio_swim',1,20,0,0,null,array['nadar','pileta'],'cardio','bodyweight')
-on conflict (name) do nothing;
+on conflict do nothing;
 
 update public.exercises set aliases = array_cat(aliases, array['levanté la barra con el banco inclinado','barra con banco inclinado','banco inclinado con barra','press inclinado barra']), equipment='barbell'
 where lower(name) = 'press inclinado con barra';

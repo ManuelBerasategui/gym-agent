@@ -60,5 +60,48 @@ Deno.serve(async (req) => {
     if (claim) await send(pref.user_id, { title: "Hoy toca entrenar", body: "Tu rutina está lista. Abrí Gym Agent y hablá con tu coach.", url: "/" });
   }
 
+  // Gimnasio: mensajes del equipo, recordatorio de turno, "avisame cuando venga" y resumen diario para profes.
+  const claim = async (userId: string, key: string) => {
+    const { data, error } = await db.from("push_notification_deliveries").insert({ user_id: userId, delivery_key: key }).select("id").maybeSingle();
+    if (error && error.code !== "23505") console.error("gym_push_claim_failed", error);
+    return Boolean(data);
+  };
+  const { data: messages, error: messagesError } = await db.from("gym_messages").select("id,user_id,body,gym:gyms(name)").is("pushed_at", null).order("created_at").limit(200);
+  if (messagesError) console.error("gym_messages_failed", messagesError);
+  for (const m of messages ?? []) {
+    // Se marca antes de enviar: preferimos perder un aviso a repetirlo. El mensaje igual queda en la app.
+    const { data: taken } = await db.from("gym_messages").update({ pushed_at: now.toISOString() }).eq("id", m.id).is("pushed_at", null).select("id");
+    if (taken?.length) await send(m.user_id, { title: (m.gym as unknown as { name: string })?.name ?? "Tu gimnasio", body: m.body, url: "/", tag: `mensaje-${m.id}` });
+  }
+
+  const soon = new Date(now.getTime() + 60 * 60000);
+  const { data: visits, error: visitsError } = await db.from("gym_reservations").select("id,gym_id,user_id,starts_at").eq("status", "booked").gt("starts_at", now.toISOString()).lte("starts_at", soon.toISOString());
+  if (visitsError) console.error("gym_visits_failed", visitsError);
+  const time = (iso: string) => new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  if (visits?.length) {
+    const ids = [...new Set(visits.map((v) => v.user_id))];
+    const [{ data: followups }, { data: names }] = await Promise.all([
+      db.from("gym_followups").select("gym_id,staff_id,member_id").in("member_id", ids),
+      db.from("user_prefs").select("user_id,display_name").in("user_id", ids),
+    ]);
+    const nameOf = new Map((names ?? []).map((n) => [n.user_id, n.display_name?.trim() || "Un socio"]));
+    for (const v of visits) {
+      if (await claim(v.user_id, `turno:${v.id}`)) await send(v.user_id, { title: `Tu turno es a las ${time(v.starts_at)}`, body: "Te esperamos. Si no podés venir, cancelalo así otro usa el lugar.", url: "/", tag: `turno-${v.id}` });
+      for (const f of followups ?? []) if (f.gym_id === v.gym_id && f.member_id === v.user_id && await claim(f.staff_id, `viene:${v.id}`))
+        await send(f.staff_id, { title: `${nameOf.get(v.user_id)} viene a las ${time(v.starts_at)}`, body: "Me pediste que te avise para acercarte.", url: "/?page=gym", tag: `viene-${v.id}` });
+    }
+  }
+
+  if (nowTime === "09:00") {
+    const { data: gyms } = await db.from("gyms").select("id");
+    for (const g of gyms ?? []) {
+      const { data: absent } = await db.rpc("gym_absent_names", { p_gym: g.id });
+      if (!absent?.length) continue;
+      const { data: staff } = await db.from("gym_members").select("user_id").eq("gym_id", g.id).neq("role", "member");
+      const body = `${absent.slice(0, 3).join(", ")}${absent.length > 3 ? ` y ${absent.length - 3} más` : ""}. Mandales un mensaje desde el panel.`;
+      for (const s of staff ?? []) if (await claim(s.user_id, `socios:${today}`)) await send(s.user_id, { title: absent.length === 1 ? "Un socio hace días que no viene" : `${absent.length} socios hace días que no vienen`, body, url: "/?page=gym", tag: "socios" });
+    }
+  }
+
   return json({ sent, timers: timersResult.data?.length ?? 0, date: today });
 });

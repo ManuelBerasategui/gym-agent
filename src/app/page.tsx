@@ -1,8 +1,14 @@
 "use client";
 
 import { supabase } from "@/lib/supabase";
-import { currentSessionExercise, reportsExercise } from "@/lib/adaptive";
-import { useEffect, useRef, useState } from "react";
+import { currentSessionExercise } from "@/lib/adaptive";
+import { activateExercise, setWarmupDone } from "@/lib/adaptive-session";
+import { clearConversation } from "@/lib/chat-store";
+import { closeWorkout } from "@/lib/workout-close";
+import ProfileGym from "@/components/ProfileGym";
+import StaffScreen from "@/components/StaffScreen";
+import TrainingScreen from "@/components/TrainingScreen";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import CoachChat from "@/components/CoachChat";
 import AccountAccess from "@/components/AccountAccess";
 import FoodScreen from "@/components/FoodScreen";
@@ -14,18 +20,16 @@ import HomeScreen from "@/components/HomeScreen";
 import Tour, { TOUR_KEY } from "@/components/Tour";
 import css from "@/components/Structure.module.css";
 import { demoRequested, loadDemoHistory } from "@/lib/demo";
-import { bootAgent, getCalendar, interpretVoice } from "@/lib/agent";
-import { finishSession, logSet, swapExercise } from "@/lib/gym";
+import { bootAgent, getCalendar } from "@/lib/agent";
+import { loadSession, logSet, rateLastSet, summarize, swapExercise } from "@/lib/gym";
 import { saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
 import { cancelRestNotification, disablePushNotifications, enablePushNotifications, hasDevicePush, pushSupported, scheduleRestNotification } from "@/lib/push";
-import { listenHold, logVoiceEntry, speechSupported } from "@/lib/voice";
-import type { AgentBoot, CalendarDay, DayKey, Feel, Session, SessionSummary, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
+import type { AgentBoot, CalendarDay, DayKey, Session, SessionExercise, SessionSummary, TemplateKey, UserPrefs } from "@/types/gym";
 
 type Page = AppPage;
 type Goal = "strength" | "hypertrophy" | "endurance";
 type TrainingMode = "weights" | "calisthenics" | "cardio";
 type Survey = { name: string; goal: Goal | null; trainingModes?: TrainingMode[]; daysPerWeek: number | null; heightCm: string; weightKg: string; features?: Features };
-type VoiceFlow = "closed" | "listening" | "missing" | "confirm";
 
 const DAY_OPTIONS: { key: DayKey; label: string }[] = [
   { key: "mon", label: "Lun" }, { key: "tue", label: "Mar" }, { key: "wed", label: "Mié" },
@@ -53,24 +57,11 @@ const FEATURE_OPTIONS: { key: keyof Features; title: string; copy: string }[] = 
   { key: "history", title: "Historial", copy: "Gráficos de cómo venís." },
 ];
 const SURVEY_STEPS = 6;
-const EMPTY_EXERCISES: Session["exercises"] = [];
-
 function weightLabel(value: number) {
   return `${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(value)} kg`;
 }
-function formatTime(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-function equipmentName(value?: string) {
-  return ({ barbell: "barra", dumbbell: "mancuernas", machine: "máquina", cable: "cable", bodyweight: "peso corporal", bike: "bicicleta" } as Record<string, string>)[value ?? ""] ?? "";
-}
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : "No pudimos cargarlo. Probá de nuevo.";
-}
-function getMissingQuestion(missing?: string) {
-  if (missing === "exercise") return "¿Qué ejercicio hiciste?";
-  if (missing === "reps") return "¿Cuántas repeticiones hiciste?";
-  return "¿Con cuántos kilos?";
 }
 function datePart(date: string) { return Number(date.slice(8, 10)); }
 
@@ -91,15 +82,14 @@ export default function Home() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [coachMessage, setCoachMessage] = useState("");
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const [entryDrafts, setEntryDrafts] = useState<Record<string, { reps: string; weightKg: string }>>({});
   const [restLeft, setRestLeft] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restStarted, setRestStarted] = useState(false);
   const [trainingCoachOpen, setTrainingCoachOpen] = useState(false);
   const [coachVoiceMessage, setCoachVoiceMessage] = useState<{ id: number; text: string } | undefined>();
-  const [swapping, setSwapping] = useState(false);
+  const [alertsOn, setAlertsOn] = useState(false);
+  const sound = useRef<AudioContext | null>(null);
   const [prefsSaving, setPrefsSaving] = useState(false);
   const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -107,14 +97,6 @@ export default function Home() {
   const [calendarMonth, setCalendarMonth] = useState({ year: 2000, month: 1 });
   const [tourOpen, setTourOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
-  const [voiceSupported, setVoiceSupported] = useState(false);
-  const [voiceFlow, setVoiceFlow] = useState<VoiceFlow>("closed");
-  const [voiceText, setVoiceText] = useState("");
-  const [voiceEntry, setVoiceEntry] = useState<VoiceEntry | null>(null);
-  const [voiceAnswer, setVoiceAnswer] = useState("");
-  const [voiceError, setVoiceError] = useState("");
-  const stopListening = useRef<null | ((cancel?: boolean) => void)>(null);
-
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const now = new Date();
@@ -135,7 +117,7 @@ export default function Home() {
         } else if (demoRequested()) setSurveyDone(true);
       } catch { /* Si el navegador no permite guardar localmente, mostramos la encuesta. */ }
       setSurveyChecked(true);
-      setVoiceSupported(speechSupported());
+      setAlertsOn(typeof Notification !== "undefined" && Notification.permission === "granted");
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -147,6 +129,8 @@ export default function Home() {
       if (cancelled) return;
       setBoot(result);
       setSession(result.session);
+      const target = new URLSearchParams(window.location.search).get("page");
+      if (target === "gym" || (target === "training" && result.session)) { setPage(target); window.history.replaceState(null, "", window.location.pathname); }
       if (result.prefs.notificationsEnabled && !hasDevicePush()) void showBriefNotification(result.brief);
     }).catch((cause: unknown) => {
       if (!cancelled) setError(errorText(cause));
@@ -159,22 +143,8 @@ export default function Home() {
     document.querySelector(".calendar-day-card.today")?.scrollIntoView({ block: "center" });
   }, [page, calendarMode, calendarLoading, calendarDays]);
 
-  const exercises = session?.exercises ?? EMPTY_EXERCISES;
   const sessionId = session?.id;
-  const activeExercise = currentSessionExercise(session);
-  const noExternalLoad = Boolean(activeExercise && (activeExercise.exercise.modality === "calisthenics" || activeExercise.exercise.modality === "cardio"));
-  const completedSets = exercises.reduce((total, exercise) => total + exercise.sets.length, 0);
-  const totalSets = exercises.reduce((total, exercise) => total + (exercise.stoppedEarly ? exercise.sets.length : exercise.targetSets), 0);
-  const completedExercises = exercises.filter((exercise) => exercise.stoppedEarly || (exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets)).length;
-  const setNumber = (activeExercise?.sets.length ?? 0) + 1;
   const visible = boot?.prefs.visible;
-  const canShowVoice = Boolean(visible?.voice && voiceSupported && session && activeExercise);
-  const reps = activeExercise ? entryDrafts[activeExercise.id]?.reps ?? String(activeExercise.targetReps) : "";
-  const weightKg = activeExercise ? entryDrafts[activeExercise.id]?.weightKg ?? String(activeExercise.targetWeightKg).replace(".", ",") : "";
-  function updateEntryDraft(field: "reps" | "weightKg", value: string) {
-    if (!activeExercise) return;
-    setEntryDrafts((current) => ({ ...current, [activeExercise.id]: { reps: current[activeExercise.id]?.reps ?? String(activeExercise.targetReps), weightKg: current[activeExercise.id]?.weightKg ?? String(activeExercise.targetWeightKg).replace(".", ","), [field]: value } }));
-  }
 
   useEffect(() => {
     if (!sessionId) return;
@@ -183,16 +153,24 @@ export default function Home() {
         const saved = JSON.parse(window.localStorage.getItem(`gym-agent-rest-${sessionId}`) ?? "null") as { endsAt: number; remaining: number; running: boolean } | null;
         if (!saved) return;
         const remaining = saved.running ? Math.max(0, Math.ceil((saved.endsAt - Date.now()) / 1000)) : saved.remaining;
-        setRestLeft(remaining); setRestStarted(true); setTimerRunning(saved.running && remaining > 0);
+        setRestLeft(remaining); setRestStarted(remaining > 0); setTimerRunning(saved.running && remaining > 0);
         setRestEndsAt(saved.running && remaining > 0 ? saved.endsAt : null);
         if (saved.running && remaining === 0) {
           window.localStorage.removeItem(`gym-agent-rest-${sessionId}`);
-          if (!hasDevicePush() && typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
         }
       } catch { /* Si el dato local está dañado, el descanso empieza desde cero. */ }
     }, 0);
     return () => window.clearTimeout(restore);
   }, [sessionId]);
+
+  const restFinished = useEffectEvent(() => {
+    navigator.vibrate?.([250, 120, 250]);
+    beep(sound.current);
+    if (hasDevicePush() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    // En el celular el aviso tiene que salir por el service worker.
+    const body = "Cuando estés, seguí con tu próxima serie.";
+    void navigator.serviceWorker?.getRegistration().then((r) => { if (r) return r.showNotification("Descanso terminado", { body, tag: "descanso" }); new Notification("Descanso terminado", { body }); }).catch(() => undefined);
+  });
 
   useEffect(() => {
     if (!timerRunning || !restEndsAt) return;
@@ -203,7 +181,7 @@ export default function Home() {
         setTimerRunning(false); setRestEndsAt(null);
         if (sessionId) window.localStorage.removeItem(`gym-agent-rest-${sessionId}`);
         if (sessionId) void cancelRestNotification(sessionId);
-        if (!hasDevicePush() && typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Descanso terminado", { body: "Cuando estés, seguí con tu próxima serie." });
+        restFinished();
       }
     };
     tick();
@@ -212,8 +190,10 @@ export default function Home() {
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
   }, [timerRunning, restEndsAt, sessionId]);
 
-  function persistRest(remaining: number, running: boolean) {
-    if (!session) return;
+  function persistRest(remaining: number, running: boolean, current = session) {
+    if (!current) return;
+    const session = current;
+    if (running) unlockSound();
     const endsAt = running ? Date.now() + remaining * 1000 : 0;
     setRestLeft(remaining); setTimerRunning(running); setRestEndsAt(running ? endsAt : null); setRestStarted(true);
     try { window.localStorage.setItem(`gym-agent-rest-${session.id}`, JSON.stringify({ endsAt, remaining, running })); } catch { /* El reloj sigue funcionando en esta pantalla. */ }
@@ -221,72 +201,72 @@ export default function Home() {
     else void cancelRestNotification(session.id);
   }
 
+  function resetRest() {
+    setRestLeft(0); setTimerRunning(false); setRestEndsAt(null); setRestStarted(false);
+    if (!sessionId) return;
+    try { window.localStorage.removeItem(`gym-agent-rest-${sessionId}`); } catch { /* sin acción */ }
+    void cancelRestNotification(sessionId);
+  }
+
+  /** iPhone y Android solo dejan sonar si el audio se habilitó con un toque. */
+  function unlockSound() {
+    try { sound.current ??= new AudioContext(); void sound.current.resume(); } catch { /* Sin sonido, el reloj sigue igual. */ }
+  }
+
+  /** Recibe la sesión nueva, venga de los botones o del coach. Si hay una serie más, arranca el descanso. */
+  function applySession(next: Session | null) {
+    const count = (value: Session | null) => value?.exercises.reduce((n, e) => n + e.sets.length, 0) ?? 0;
+    const before = session?.id === next?.id ? count(session) : 0;
+    setSession(next);
+    if (!next || count(next) === before) return;
+    setCoachMessage("");
+    if (count(next) < before) { resetRest(); return; }
+    const last = next.exercises.flatMap((e) => e.sets.map((set) => ({ e, at: set.createdAt }))).sort((a, b) => b.at.localeCompare(a.at))[0]?.e;
+    if (last && last.restSeconds > 0 && last.exercise.modality !== "cardio") persistRest(last.restSeconds, true, next);
+  }
+
+  /** Cierre único: resumen, reloj en cero y próxima charla limpia. */
   function finishLocally(finalSummary: SessionSummary) {
-    setSummary(finalSummary);
-    setPage("today");
-    setRestLeft(0);
-    setTimerRunning(false);
-    setRestEndsAt(null);
-    setRestStarted(false);
+    resetRest(); clearConversation();
+    setSummary(finalSummary); setSession(null); setTrainingCoachOpen(false); setPage("today");
+    void bootAgent().then(setBoot).catch(() => undefined);
   }
 
-  async function finishCurrentSession(current: Session) {
-    setSaving(true);
-    setError("");
-    try {
-      finishLocally(await finishSession(current.id));
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setSaving(false); }
+  /** El coach ya cerró la sesión: solo se muestra el resumen. */
+  async function showSummary() {
+    if (!session) return;
+    const closed = await loadSession(session.id).catch(() => null);
+    if (closed) finishLocally(summarize(closed));
   }
 
-  async function saveSet(feel?: Feel) {
-    if (!session || !activeExercise) return;
-    const repsValue = Number(reps);
-    const noExternalLoad = activeExercise.exercise.modality === "calisthenics" || activeExercise.exercise.modality === "cardio";
-    const weightValue = noExternalLoad ? 0 : Number(weightKg.replace(",", "."));
-    if (!repsValue || repsValue < 1 || !Number.isFinite(weightValue) || weightValue < 0) {
-      setError("Revisá las repeticiones y el peso."); setFeedbackOpen(false); return;
-    }
-    if (!activeExercise.warmupChecked) {
-      setError(""); setFeedbackOpen(false);
-      const load = noExternalLoad ? "" : ` con ${String(weightValue).replace(".", ",")} kg`;
-      setCoachVoiceMessage({ id: Date.now(), text: `Hice una serie de ${activeExercise.exercise.name}${load}, ${repsValue} repeticiones.` });
-      setTrainingCoachOpen(true);
-      return;
-    }
+  /** Hace un cambio en el entrenamiento mostrando que está guardando y el error, si hay. */
+  async function change(work: () => Promise<void>) {
     setSaving(true); setError("");
-    try {
-      const result = await logSet({ sessionExerciseId: activeExercise.id, reps: repsValue, weightKg: weightValue, restSeconds: activeExercise.restSeconds, feel });
-      setSession(result.session);
-      const adjustedExercise = result.session.exercises.find((exercise) => exercise.id === activeExercise.id);
-      if (adjustedExercise) setEntryDrafts((current) => ({ ...current, [activeExercise.id]: { reps: String(adjustedExercise.targetReps), weightKg: String(adjustedExercise.targetWeightKg).replace(".", ",") } }));
-      setCoachMessage(result.decision.message);
-      setFeedbackOpen(false);
-      const allDone = result.session.exercises.every((exercise) => exercise.stoppedEarly || (exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets));
-      if (allDone) {
-        finishLocally(await finishSession(result.session.id));
-      } else {
-        const updated = result.session.exercises.find((exercise) => exercise.id === activeExercise.id);
-        const nextRest = updated?.restSeconds ?? result.decision.next?.restSeconds ?? activeExercise.restSeconds;
-        persistRest(nextRest, nextRest > 0);
-      }
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setSaving(false); }
+    try { await work(); } catch (cause) { setError(errorText(cause)); } finally { setSaving(false); }
   }
 
-  async function handleSwap(exercise = activeExercise) {
-    if (!exercise) return;
-    setSwapping(true); setError("");
-    try {
-      const result = await swapExercise(exercise.id);
-      setSession(result.session); setCoachMessage(result.message);
-      setRestLeft(0); setTimerRunning(false); setRestEndsAt(null); setRestStarted(false);
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setSwapping(false); }
+  function saveSet(exercise: SessionExercise, reps: number, weightKg: number) {
+    unlockSound();
+    if (!Number.isInteger(reps) || reps < 1 || reps > 1000 || !Number.isFinite(weightKg) || weightKg < 0 || weightKg > 1000) { setError("Revisá las repeticiones y el peso."); return; }
+    void change(async () => applySession((await logSet({ sessionExerciseId: exercise.id, reps, weightKg, restSeconds: exercise.restSeconds })).session));
+  }
+
+  function enableRestAlerts() {
+    void change(async () => {
+      if (typeof Notification === "undefined") throw new Error(/iphone|ipad/i.test(navigator.userAgent) ? "En iPhone, primero agregá la app a la pantalla de inicio: Compartir y “Agregar a inicio”." : "Este navegador no permite avisos.");
+      if (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) await enablePushNotifications();
+      else {
+        if (await Notification.requestPermission() !== "granted") throw new Error("Los avisos están bloqueados. Activalos en los ajustes del navegador.");
+        await navigator.serviceWorker?.register("/sw.js");
+      }
+      setAlertsOn(true); setCoachMessage("Listo, te aviso cuando termine el descanso.");
+      if (session && timerRunning && restEndsAt) void scheduleRestNotification(session.id, restEndsAt);
+    });
   }
 
   async function startToday() {
     if (!boot) return;
+    if (session) { navigate("training"); return; }
     setLoading(true); setError("");
     try {
       const latest = await bootAgent();
@@ -357,67 +337,6 @@ export default function Home() {
   function navigate(next: Page) {
     if (next === "calendar") void openCalendar(); else setPage(next);
     window.scrollTo(0, 0);
-  }
-
-  function openVoice() {
-    if (!session || !activeExercise) return;
-    setVoiceText(""); setVoiceEntry(null); setVoiceError(""); setVoiceAnswer(""); setVoiceFlow("listening");
-    stopListening.current = listenHold((text) => {
-      if (boot?.prefs.visible.coach !== false && (reportsExercise(text) || /\b(estoy haciendo|arranco con|empiezo con)\b/.test(text.toLowerCase()))) {
-        setVoiceFlow("closed");
-        setCoachVoiceMessage({ id: Date.now(), text });
-        setTrainingCoachOpen(true);
-        return;
-      }
-      setVoiceText(text);
-      const intent = interpretVoice(text, session, activeExercise.id);
-      if (intent.type === "log") {
-        setVoiceEntry(intent.entry);
-        setVoiceFlow(intent.entry.missing.length ? "missing" : "confirm");
-      } else if (intent.type === "busy_machine") {
-        setVoiceFlow("closed"); void handleSwap(activeExercise);
-      } else if (intent.type === "finish") {
-        setVoiceFlow("closed"); void finishCurrentSession(session);
-      } else {
-        setVoiceError("No te entendí, probá de nuevo."); setVoiceFlow("closed");
-      }
-    }, (message) => {
-      if (message && message !== "aborted") setVoiceError(message === "not-allowed" ? "Activá el micrófono para registrar por voz." : "No te escuché bien. Probá de nuevo.");
-      setVoiceFlow((current) => current === "listening" ? "closed" : current);
-    });
-  }
-
-  function answerVoiceDetail() {
-    if (!voiceEntry || !session || !voiceEntry.missing.length) return;
-    const missing = voiceEntry.missing[0];
-    const answer = voiceAnswer.trim();
-    if (!answer) return;
-    const next: VoiceEntry = { ...voiceEntry, missing: [...voiceEntry.missing] };
-    if (missing === "exercise") {
-      const normalized = answer.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const match = session.exercises.find((item) => item.exercise.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(normalized));
-      if (!match) { setVoiceError("No encontré ese ejercicio en la rutina de hoy."); return; }
-      next.sessionExerciseId = match.id; next.exerciseName = match.exercise.name;
-    } else if (missing === "reps") {
-      const value = Number(answer); if (!value || value < 1) { setVoiceError("Decime cuántas repeticiones hiciste."); return; } next.reps = value;
-    } else {
-      const value = Number(answer.replace(",", ".")); if (!Number.isFinite(value) || value < 0) { setVoiceError("Decime el peso en kilos."); return; } next.weightKg = value;
-    }
-    next.missing = next.missing.filter((item) => item !== missing);
-    setVoiceEntry(next); setVoiceAnswer(""); setVoiceError("");
-    if (!next.missing.length) setVoiceFlow("confirm");
-  }
-
-  async function confirmVoiceEntry(feel: Feel) {
-    if (!voiceEntry) return;
-    setSaving(true); setError(""); setVoiceError("");
-    try {
-      const result = await logVoiceEntry(voiceEntry, feel);
-      setSession(result.session); setCoachMessage(result.message); setVoiceFlow("closed");
-      const allDone = result.session.exercises.every((exercise) => exercise.stoppedEarly || (exercise.targetSets > 0 && exercise.sets.length >= exercise.targetSets));
-      if (allDone) finishLocally(await finishSession(result.session.id));
-    } catch (cause) { setVoiceError(errorText(cause)); }
-    finally { setSaving(false); }
   }
 
   async function submitSurvey() {
@@ -511,45 +430,44 @@ export default function Home() {
   if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{summary.exercises.every((item) => item.modality === "cardio") ? `${summary.exercises.reduce((total, item) => total + item.bestReps, 0)}′` : new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividad" : "kg movidos"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? `${item.bestReps} min` : item.modality === "calisthenics" ? `${item.bestReps} repeticiones` : `${item.sets} series ${item.improved ? "· mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? `Próxima vez: ${item.nextTargetReps} min` : item.modality === "calisthenics" ? `Próxima vez: ${item.nextTargetReps} repeticiones` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
-    setSession(next);
+    applySession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
-    }} onStartTraining={() => void startToday()} onViewRoutine={() => navigate("routine")}
+    }} onStartTraining={() => void startToday()} onViewRoutine={() => navigate("routine")} onRestTimer={session ? (seconds) => persistRest(seconds, true) : undefined} onFinished={() => void showSummary()}
     initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} />{bottomNav}</main>;
 
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen todaySession={session} allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
+  if (page === "gym") return <main className="phone-app routine-screen">{mainHeader("Mis socios")}<StaffScreen />{bottomNav}</main>;
   if (page === "food" && features.food) return <main className="phone-app food-screen">{mainHeader("Comida")}<FoodScreen />{bottomNav}</main>;
 
-  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><AccountAccess /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>{process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ? "Te avisamos a la hora elegida, incluso con la app cerrada." : "Aviso cuando abras la app. Falta activar Push en segundo plano."}</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void toggleWorkoutNotifications(event.target.checked)} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { window.location.href = `${window.location.pathname}?nuevo=1`; }}>Empezar desde cero con una cuenta nueva</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran al repetir la encuesta. Empezar desde cero crea otra cuenta anónima.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Tu nombre</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><ProfileGym name={userName} /><AccountAccess /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>{process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ? "Te avisamos a la hora elegida, incluso con la app cerrada." : "Aviso cuando abras la app. Falta activar Push en segundo plano."}</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void toggleWorkoutNotifications(event.target.checked)} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { window.location.href = `${window.location.pathname}?nuevo=1`; }}>Empezar desde cero con una cuenta nueva</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran al repetir la encuesta. Empezar desde cero crea otra cuenta anónima.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
   if (page === "calendar" && features.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setCalendarMode("list")} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
   if (page === "history" && features.history) return <main className="phone-app history-screen">{mainHeader("Historial")}<HistoryScreen showFood={features.food} />{bottomNav}</main>;
 
-  if (page === "training" && session && activeExercise) return <main className="phone-app training-screen">
-    <header className="app-header"><button className="header-back" onClick={() => navigate("today")} aria-label="Volver a hoy">‹</button><div className="header-title"><span className="wordmark">GYM<span>AGENT</span></span><small>{session.title}</small></div><span className="session-progress-count">{completedSets}/{totalSets}</span></header>
-    <div className="session-progress-line"><span style={{ width: `${totalSets ? (completedSets / totalSets) * 100 : 0}%` }} /></div>
-      <section className="exercise-screen"><div className="current-step"><p className="section-kicker">EJERCICIO {String(completedExercises + 1).padStart(2, "0")} DE {String(exercises.length).padStart(2, "0")}</p><button className="machine-button" onClick={() => void handleSwap()} disabled={swapping || saving}>{swapping ? "Buscando…" : "Máquina ocupada"}</button></div><p className="muscle-label">{activeExercise.exercise.muscleGroup}{equipmentName(activeExercise.exercise.equipment) ? ` · ${equipmentName(activeExercise.exercise.equipment)}` : ""}</p><h1 className="current-exercise-name">{activeExercise.exercise.name}</h1><p className="previous-record">{activeExercise.previous ? activeExercise.exercise.modality === "cardio" ? `La última vez: ${activeExercise.previous.reps} min` : noExternalLoad ? `La última vez: ${activeExercise.previous.reps} repeticiones` : `La última: ${weightLabel(activeExercise.previous.weightKg)} × ${activeExercise.previous.reps}` : "Primera vez con este ejercicio"}</p>
-      <div className="set-progress-row"><span>{activeExercise.exercise.modality === "cardio" ? "Actividad" : "Serie"} <b>{setNumber}</b> <i>/</i> {activeExercise.targetSets || "?"}</span><div className="set-dots">{Array.from({ length: activeExercise.targetSets || activeExercise.sets.length + 1 }, (_, index) => <span key={index} className={index < activeExercise.sets.length ? "set-complete" : index === activeExercise.sets.length ? "set-current" : ""} />)}</div></div>
-      <div className={`entry-card ${noExternalLoad ? "bodyweight-entry" : ""}`}>{!noExternalLoad && <><label className="entry-field"><span>PESO <small>kg</small></span><div className="number-control"><button aria-label="Bajar peso" onClick={() => updateEntryDraft("weightKg", String(Math.max(0, Number(weightKg.replace(",", ".")) - 2.5)).replace(".", ","))}>−</button><input inputMode="decimal" aria-label="Peso en kilogramos" value={weightKg} onChange={(event) => updateEntryDraft("weightKg", event.target.value)} /><button aria-label="Subir peso" onClick={() => updateEntryDraft("weightKg", String(Number(weightKg.replace(",", ".")) + 2.5).replace(".", ","))}>+</button></div></label><span className="entry-divider" /></>}<label className="entry-field reps-field"><span>{activeExercise.exercise.modality === "cardio" ? "DURACIÓN (MIN)" : "REPETICIONES"}</span><div className="number-control"><button aria-label={activeExercise.exercise.modality === "cardio" ? "Restar un minuto" : "Bajar repeticiones"} onClick={() => updateEntryDraft("reps", String(Math.max(1, Number(reps) - 1)))}>−</button><input inputMode="numeric" aria-label={activeExercise.exercise.modality === "cardio" ? "Duración en minutos" : "Repeticiones"} value={reps} onChange={(event) => updateEntryDraft("reps", event.target.value)} /><button aria-label={activeExercise.exercise.modality === "cardio" ? "Sumar un minuto" : "Subir repeticiones"} onClick={() => updateEntryDraft("reps", String(Number(reps) + 1))}>+</button></div></label></div>
-      {visible?.coachTips && coachMessage && <div className="coach-line" role="status"><span>↗</span><p>{coachMessage}</p></div>}{error && <p className="inline-error" role="alert">{error}</p>}
-      {!feedbackOpen ? <><button className="button button-primary full-button log-button" onClick={() => void saveSet()} disabled={saving || timerRunning}>{saving ? "Guardando…" : activeExercise.exercise.modality === "cardio" ? "Registrar actividad" : "Registrar serie"}</button>{activeExercise.warmupChecked && activeExercise.exercise.modality !== "cardio" && <button className="effort-link" onClick={() => setFeedbackOpen(true)} disabled={saving}>Decir cómo me fue (opcional)</button>}</> : <div className="feedback-panel"><p>¿Cómo se sintió? (opcional)</p><div className="feel-buttons"><button onClick={() => void saveSet("easy")} disabled={saving}>Fácil</button><button onClick={() => void saveSet("ok")} disabled={saving}>Justo</button><button onClick={() => void saveSet("hard")} disabled={saving}>Duro</button></div><button className="effort-skip" onClick={() => { setFeedbackOpen(false); void saveSet(); }} disabled={saving}>Registrar sin responder</button>{saving && <small>Guardando…</small>}</div>}
-      {canShowVoice && <button className="voice-button" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); openVoice(); }} onPointerUp={() => { stopListening.current?.(); stopListening.current = null; }} onPointerCancel={() => { stopListening.current?.(true); stopListening.current = null; setVoiceFlow("closed"); }} disabled={saving}><span className="mic-icon">●</span>Mantené apretado para hablar</button>}
-    </section>
-    {visible?.timer && <section className={`rest-card ${timerRunning ? "resting" : ""}`} aria-label="Descanso"><div className="rest-card-heading"><span>DESCANSO</span><span>{timerRunning ? "RECUPERÁ" : restStarted ? restLeft > 0 ? "EN PAUSA" : "TERMINADO" : "ENTRE SERIES"}</span></div><div className="rest-time">{formatTime(restStarted ? restLeft : activeExercise.restSeconds)}</div><div className="rest-actions">{restStarted ? restLeft > 0 ? <><button className="timer-control" aria-label="Pausar descanso" title="Pausar" onClick={() => persistRest(restLeft, false)} disabled={!timerRunning}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg></button><button className="timer-control" aria-label="Reanudar descanso" title="Reanudar" onClick={() => persistRest(restLeft, true)} disabled={timerRunning}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z" /></svg></button><button className="timer-skip" onClick={() => { setRestLeft(0); setRestStarted(false); setTimerRunning(false); setRestEndsAt(null); if (session) window.localStorage.removeItem(`gym-agent-rest-${session.id}`); }}>Saltear</button></> : <span>Cuando estés, seguí con la próxima serie.</span> : <button className="timer-control timer-start" aria-label="Empezar descanso" title="Empezar descanso" onClick={() => persistRest(activeExercise.restSeconds, true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z" /></svg></button>}</div><button className="rest-notification" onClick={() => { if (typeof Notification === "undefined") { setError("Este navegador no permite avisos de descanso."); return; } void Notification.requestPermission().then((permission) => { if (permission === "denied") setError("Los avisos están bloqueados en la configuración del navegador."); }); }}>Activar aviso al terminar</button></section>}
-    <details className="remaining-exercises"><summary>Ver rutina completa <span>{completedSets}/{totalSets}</span></summary><div>{exercises.map((exercise, index) => <div className={`compact-exercise ${exercise.id === activeExercise.id ? "current" : ""}`} key={exercise.id}><span>{exercise.sets.length >= exercise.targetSets ? "✓" : String(index + 1).padStart(2, "0")}</span><strong>{exercise.exercise.name}</strong><small>{exercise.sets.length}/{exercise.targetSets}</small></div>)}</div></details>
-    {voiceFlow !== "closed" && <VoiceDialog flow={voiceFlow} text={voiceText} entry={voiceEntry} answer={voiceAnswer} error={voiceError} saving={saving} setAnswer={setVoiceAnswer} onAnswer={answerVoiceDetail} onFeel={confirmVoiceEntry} onClose={() => { stopListening.current?.(); setVoiceFlow("closed"); setVoiceError(""); }} />}
-    {boot?.prefs.visible.coach !== false && <><button className="training-coach-launcher" onClick={() => setTrainingCoachOpen((open) => !open)} aria-expanded={trainingCoachOpen} aria-label={trainingCoachOpen ? "Cerrar coach" : "Hablar con el coach"}>{trainingCoachOpen ? "×" : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 10h8M8 13h5"/></svg>}</button>{trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach de esta sesión"><CoachChat onClose={() => setTrainingCoachOpen(false)} boot={boot} session={session} onSession={(next) => { setSession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onStartTraining={() => setTrainingCoachOpen(false)} onRestTimer={(seconds) => persistRest(seconds, true)} conversationScope={session.id} initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} /></section>}</>}
-  </main>;
+  if (page === "training" && session) return <>
+    <TrainingScreen session={session} rest={{ left: restLeft, running: timerRunning, started: restStarted }} showTimer={visible?.timer !== false} showCoach={features.coach}
+      busy={saving} error={error} tip={coachMessage} alertsOn={alertsOn}
+      onBack={() => navigate("today")} onCoach={() => setTrainingCoachOpen(true)} onLog={saveSet} onFinish={() => void change(async () => finishLocally((await closeWorkout(session)).summary))}
+      onFeel={(feel) => void change(async () => { const r = await rateLastSet(session, feel); applySession(r.session); setCoachMessage(r.message); })}
+      onWarmup={(done) => void change(async () => { const last = session.exercises.find((e) => e.sets.length); if (last) applySession(await setWarmupDone(session, last.id, done)); })}
+      onSwap={() => void change(async () => { const active = currentSessionExercise(session); if (!active) return; const r = await swapExercise(active.id); applySession(r.session); setCoachMessage(r.message); })}
+      onPick={(e) => void change(async () => applySession((await activateExercise(session, e.exercise, boot?.brief.templateKey)).session))}
+      onRest={(seconds, running) => persistRest(seconds, running)} onSkipRest={resetRest} onEnableAlerts={enableRestAlerts} />
+    {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach"><CoachChat onClose={() => setTrainingCoachOpen(false)} boot={boot} session={session}
+      onSession={(next) => { applySession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onRestTimer={(seconds) => persistRest(seconds, true)} onFinished={() => void showSummary()}
+      initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} /></section>}
+  </>;
 
   return <main className="phone-app today-screen">
     {homeHeader}
     {boot && <HomeScreen boot={boot} session={session} name={userName} features={features} busy={loading} onLoadRoutine={() => {
       if (boot.brief.activity) { void startToday(); return; }
-      setCoachVoiceMessage({ id: Date.now(), text: "Quiero que me ayudes a armar mi rutina." }); navigate("coach");
+      navigate("coach");
     }} onTrain={() => navigate("training")} onNavigate={navigate} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {bottomNav}
-    {tourOpen && boot && !loading && <Tour features={features} onDone={() => setTourOpen(false)} />}
+    {tourOpen && boot && !loading && <Tour features={features} onDone={() => { setTourOpen(false); if (features.coach) navigate("coach"); }} />}
   </main>;
 }
 
@@ -557,6 +475,12 @@ function CalendarListItem({ day }: { day: CalendarDay }) {
   return <article className={`calendar-day-card ${day.isToday ? "today" : ""}`}><div className="calendar-date"><strong>{datePart(day.date)}</strong><span>{new Intl.DateTimeFormat("es-AR", { weekday: "short", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${day.date}T12:00:00`))}</span></div><div className="calendar-day-info">{day.done ? <><span className="day-done-label">HECHO</span><strong>{day.done.title}</strong><small>{day.done.sets} series · {new Intl.NumberFormat("es-AR").format(day.done.volumeKg)} kg</small></> : day.planned ? <><span className="day-plan-label">PLAN</span><strong>{day.plannedTitle}</strong><small>{day.isToday ? "Para hoy" : "Planificado"}</small></> : <><strong className="rest-label">Descanso</strong><small>Sin entrenamiento planificado</small></>}</div>{day.isToday && <span className="today-badge">HOY</span>}</article>;
 }
 
-function VoiceDialog({ flow, text, entry, answer, error, saving, setAnswer, onAnswer, onFeel, onClose }: { flow: VoiceFlow; text: string; entry: VoiceEntry | null; answer: string; error: string; saving: boolean; setAnswer: (value: string) => void; onAnswer: () => void; onFeel: (feel: Feel) => void; onClose: () => void }) {
-  return <div className="dialog-scrim" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="voice-dialog" role="dialog" aria-modal="true" aria-labelledby="voice-title"><button className="dialog-close" aria-label="Cerrar" onClick={onClose}>×</button>{flow === "listening" ? <><span className="mic-pulse">●</span><p className="section-kicker">TE ESCUCHO</p><h2 id="voice-title">Contame qué hiciste.</h2><p className="dialog-hint">Por ejemplo: “hice tres series de diez con veinte kilos de press banca”.</p><button className="button button-secondary full-button" onClick={onClose}>Cancelar</button></> : flow === "missing" ? <><p className="section-kicker">UN DATO MÁS</p><h2 id="voice-title">{getMissingQuestion(entry?.missing[0])}</h2><p className="recognized-text">“{text}”</p><input className="voice-answer" value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder={entry?.missing[0] === "weight" ? "Por ejemplo, 20 kg" : entry?.missing[0] === "reps" ? "Por ejemplo, 10" : "Por ejemplo, press banca"} autoFocus /><button className="button button-primary full-button" onClick={onAnswer}>Seguir <span>→</span></button></> : <><p className="section-kicker">ASÍ LO ANOTAMOS</p><h2 id="voice-title">¿Cómo salió?</h2><p className="recognized-text">{entry?.sets} series de {entry?.reps} · {weightLabel(entry?.weightKg ?? 0)} · {entry?.exerciseName}</p><p className="dialog-hint">Elegí una opción y guardamos lo que hiciste.</p><div className="feel-buttons voice-feel-buttons"><button onClick={() => onFeel("easy")} disabled={saving}>Fácil</button><button onClick={() => onFeel("ok")} disabled={saving}>Justo</button><button onClick={() => onFeel("hard")} disabled={saving}>Duro</button></div>{saving && <small className="saving-copy">Guardando…</small>}</>}{error && <p className="inline-error">{error}</p>}</section></div>;
+/** Dos tonos cortos al terminar el descanso. */
+function beep(audio: AudioContext | null) {
+  if (!audio || audio.state !== "running") return;
+  [0, 0.28].forEach((delay) => {
+    const tone = audio.createOscillator(), volume = audio.createGain(), at = audio.currentTime + delay;
+    tone.frequency.value = 880; volume.gain.setValueAtTime(0.25, at); volume.gain.exponentialRampToValueAtTime(0.001, at + 0.22);
+    tone.connect(volume).connect(audio.destination); tone.start(at); tone.stop(at + 0.24);
+  });
 }

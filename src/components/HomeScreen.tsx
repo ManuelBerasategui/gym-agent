@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { countedExercises, isOpenSession } from "@/lib/adaptive";
 import { musclesOf } from "@/lib/agent";
 import { getFoodDiary } from "@/lib/food";
 import { acceptProposal, dismissProposal, getProposal } from "@/lib/proposals";
 import type { AgentBoot, CoachProposal, Session } from "@/types/gym";
 import type { AppPage, Features } from "./AppShell";
+import GymCard from "./GymCard";
 import css from "./Structure.module.css";
 
 const shortDate = (date: string) => new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${date}T12:00:00-03:00`));
@@ -46,15 +48,16 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
     return () => { alive = false; };
   }, [features.food]);
 
-  const total = session?.exercises.reduce((t, e) => t + e.targetSets, 0) ?? 0;
-  const done = session?.exercises.reduce((t, e) => t + Math.min(e.sets.length, e.targetSets), 0) ?? 0;
+  const open = isOpenSession(session), counted = countedExercises(session);
+  const done = counted.reduce((t, e) => t + e.sets.length, 0);
+  const total = open ? 0 : counted.reduce((t, e) => t + (e.stoppedEarly ? e.sets.length : Math.max(e.targetSets, e.sets.length)), 0);
   const hasPlan = Object.values(boot.prefs.plan).some(Boolean)
     || Object.values(boot.prefs.trainingExtras).some((items) => Boolean(items?.length))
     || Object.values(boot.prefs.trainingExtraItems).some((items) => Boolean(items?.length));
   const today = boot.doneToday ? { kicker: "HOY", title: "Ya entrenaste.", copy: "Buen laburo. Mañana seguimos.", action: null }
-    : !session && !hasPlan ? { kicker: "PRIMER PASO", title: "Todavía no cargaste una rutina.", copy: "Contale al coach cuántos días querés entrenar y qué actividades te gustan. Te ayuda a armarla.", action: { label: "Armar mi rutina", run: onLoadRoutine } }
+    : !session && !hasPlan ? { kicker: "PRIMER PASO", title: "Todavía no cargaste una rutina.", copy: "Hablá con el coach: la van armando mientras entrenás o te la prepara él.", action: { label: "Armar mi rutina", run: onLoadRoutine } }
     : boot.brief.isRestDay && !session ? { kicker: "HOY", title: "Hoy descansás.", copy: "Recuperar también es entrenar.", action: { label: "Ver mi rutina", run: () => onNavigate("routine") } }
-    : session ? { kicker: "HOY TOCA", title: session.title, copy: done ? `Llevás ${done} de ${total} series.` : boot.brief.headline, action: { label: done ? "Seguir entrenando" : "Empezar entrenamiento", run: onTrain } }
+    : session ? { kicker: "HOY TOCA", title: session.title, copy: open ? done ? `Llevás ${done} ${done === 1 ? "serie" : "series"}. Seguí contándole al coach qué hacés.` : "Decile al coach con qué ejercicio arrancás." : done ? `Llevás ${done} de ${total} series.` : boot.brief.headline, action: { label: done ? "Seguir entrenando" : "Empezar entrenamiento", run: onTrain } }
     : { kicker: "PLAN DE HOY", title: boot.brief.title, copy: "Confirmá con el coach si vas a entrenar y arrancamos desde ahí.", action: { label: busy ? "Cargando…" : "Hablar con el coach", run: () => onNavigate("coach") } };
   if (!boot.doneToday && !session && !boot.prefs.profile.trainingModes?.includes("weights")) {
     today.kicker = "TU ENTRENAMIENTO";
@@ -83,6 +86,8 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       {today.action && <button className="button button-primary full-button" onClick={today.action.run} disabled={busy}>{today.action.label} <span aria-hidden="true">→</span></button>}
     </article>
 
+    <GymCard onStaff={() => onNavigate("gym")} />
+
     {proposal && <section className={`${css.block} ${css.proposal}`} aria-label="Sugerencia del coach">
       <small>TU COACH SUGIERE</small>
       <p>{proposal.message}</p>
@@ -97,11 +102,6 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
     <button className={`${css.block} ${css.routineLink}`} onClick={() => onNavigate("routine")}>
       <div><h3>Mi rutina</h3><p>Qué hacés cada día, series y repeticiones.</p></div><span aria-hidden="true">›</span>
     </button>
-
-    <section className={`${css.block} ${css.reservation}`} aria-label="Vista previa para reservar un lugar">
-      <div className={css.reservationTop}><span className={css.reservationIcon} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13H4V6a1 1 0 0 1 1-1Z"/><path d="m9 14 2 2 4-4"/></svg></span><div><small>TRAINING CENTER</small><h3>Entrená en el horario que te sirve</h3><p>Reservá tu lugar en una sede.</p></div></div>
-      <button className="button button-primary full-button" type="button" disabled aria-label="Vista previa: reservar turno, todavía no disponible">Reservar turno <span aria-hidden="true">→</span></button>
-    </section>
 
     {boot.recent.length > 0 && <section className={css.block}>
       <div className={css.blockHead}><h3>Últimos entrenamientos</h3>{features.history && <button onClick={() => onNavigate("history")}>Ver todo</button>}</div>

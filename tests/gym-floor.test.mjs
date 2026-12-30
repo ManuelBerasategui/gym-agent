@@ -1,0 +1,65 @@
+// Frases y situaciones reales de la prueba en el gimnasio.
+import test from "node:test";
+import assert from "node:assert/strict";
+import "./alias.mjs";
+
+const { finishIntent, isLastExercise, isQuestion, isUndo, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
+const { countedExercises, currentSessionExercise, fixDictation, isFirstSetOfDay, isOpenSession } = await import("../src/lib/adaptive.ts");
+const { parseWhen } = await import("../src/lib/booking-chat.ts");
+const { memberAlert } = await import("../src/lib/member-alerts.ts");
+const { exerciseVideo } = await import("../src/lib/exercise-videos.ts");
+
+const today = "2026-12-30"; // miércoles
+const row = (id, targetSets, done, extra = {}) => ({ id, position: +id, targetSets, targetReps: 8, targetWeightKg: 40, warmupChecked: false, exercise: { id, name: id, muscleGroup: "Pecho" }, sets: Array.from({ length: done }, (_, i) => ({ id: `${id}${i}`, reps: 8, weightKg: 40 })), ...extra });
+
+test("entiende las frases que fallaron en el gimnasio", () => {
+  const set = parseSpokenSet("Hice una serie de Fondos en paralelas, 8 repeticiones");
+  assert.equal(set.reps.at?.(0) ?? set.reps, 8);
+  assert.match(fixDictation("resiste la primera serie"), /hice la primera serie/);
+  assert.ok(finishIntent("Termine por hoy"));
+  assert.ok(isLastExercise("este es el último"));
+  assert.ok(isUndo("deshacer"));
+  assert.ok(isQuestion("¿cuánto es 2 más 2?"));
+});
+
+test("una rutina en armado no se cierra sola ni muestra un total", () => {
+  const session = { title: "Armando mi rutina", exercises: [row("1", 0, 3)] };
+  assert.ok(isOpenSession(session));
+  assert.equal(currentSessionExercise(session)?.id, "1");
+});
+
+test("los ejercicios salteados sin series no cuentan en el total", () => {
+  assert.equal(countedExercises({ title: "Pecho", exercises: [row("1", 3, 3), row("2", 3, 0, { stoppedEarly: true }), row("3", 3, 0)] }).length, 2);
+});
+
+test("la entrada en calor se pregunta solo al principio del día", () => {
+  assert.equal(isFirstSetOfDay({ title: "Pecho", exercises: [row("1", 3, 0), row("2", 3, 0)] }), true);
+  assert.equal(isFirstSetOfDay({ title: "Pecho", exercises: [row("1", 3, 3), row("2", 3, 0)] }), false);
+});
+
+test("entiende día y hora para reservar", () => {
+  const at = (text) => { const w = parseWhen(text, today); return [w.date, w.minutes, w.explicit]; };
+  assert.deepEqual(at("quiero ir mañana a las 3 de la tarde"), ["2026-12-31", 900, true]);
+  assert.deepEqual(at("mañana a las 8 de la mañana"), ["2026-12-31", 480, true]);
+  assert.deepEqual(at("a las 8 de la mañana"), [null, 480, true]);
+  assert.deepEqual(at("el viernes a las 18"), ["2027-01-01", 1080, true]);
+  assert.deepEqual(at("pasado mañana tres y media de la tarde"), ["2027-01-01", 930, true]);
+  assert.deepEqual(at("a las 7"), [null, 420, false]);
+  assert.equal(parseWhen("quiero ir mañana", today).minutes, null);
+});
+
+test("avisa al profe por la razón correcta", () => {
+  const member = { userId: "1", name: "Ana Paz", photo: null, shares: true, joinedAt: "2026-01-01T12:00:00Z", lastVisit: "2026-12-29", visits30: 8, visitsPrev30: 8, nextVisit: null, stalled: [], improving: 2, following: false, lastMessageAt: null };
+  const kind = (patch) => memberAlert({ ...member, ...patch }, today, 10, "Training Center").kind;
+  assert.equal(kind({}), "ok");
+  assert.equal(kind({ lastVisit: "2026-12-20" }), "absent");
+  assert.equal(kind({ lastVisit: "2026-12-20", nextVisit: "2026-12-31T18:00:00Z" }), "ok");
+  assert.equal(kind({ stalled: ["Press banca"], improving: 0 }), "stalled");
+  assert.equal(kind({ visits30: 3 }), "dropping");
+  assert.match(memberAlert({ ...member, lastVisit: "2026-12-18" }, today, 10, "Training Center").reason, /12 días/);
+});
+
+test("cada video apunta a un ejercicio", () => {
+  assert.equal(exerciseVideo("Elevaciones laterales"), "OuG1smZTsQQ");
+  assert.equal(exerciseVideo("Ejercicio inventado"), null);
+});

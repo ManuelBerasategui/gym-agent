@@ -20,30 +20,84 @@ function distance(a: string, b: string): number {
   return row[b.length];
 }
 
-/** Busca en todo el catálogo. Si dos variantes empatan, deja que el coach pregunte. */
-export function matchCatalog(text: string, catalog: Exercise[]): Exercise | null {
+type Ranked = { exercise: Exercise; score: number; phrase: string; ownName: boolean; start: number; length: number };
+
+/** Cómo se nombran en el gimnasio, además de los alias del catálogo. */
+const SPOKEN: Record<string, string[]> = {
+  "elevaciones laterales": ["vuelos laterales", "vuelo lateral", "elevacion lateral", "laterales", "vuelos"],
+  "press banca": ["press plano", "banco plano", "press de banca", "pecho plano", "banca"],
+  "press militar": ["militar"], "sentadilla": ["squat", "sentadillas"], "correr": ["corri", "trote", "running"],
+  "jalon al pecho": ["jalon"], "press inclinado con mancuernas": ["inclinado con mancuernas"],
+  "press inclinado con barra": ["inclinado con barra"], "triceps en polea": ["triceps polea", "polea de triceps"],
+  "curl de biceps": ["curl biceps"], "press frances": ["frances"], "hip thrust": ["hip trust"],
+};
+
+function rankCatalog(text: string, catalog: Exercise[]): Ranked[] {
   const words = plainExercise(text).split(" ");
-  const ranked = catalog.map((exercise) => {
-    let score = 0;
-    const name = plainExercise(exercise.name);
-    const extra = name === "elevaciones laterales" ? ["vuelos laterales", "vuelo lateral", "elevacion lateral"]
-      : name === "press banca" ? ["press plano", "banco plano", "press de banca"]
-      : name === "sentadilla" ? ["squat", "sentadillas"]
-      : name === "correr" ? ["corri", "trote", "running"] : [];
-    for (const alias of [exercise.name, ...(exercise.aliases ?? []), ...extra]) {
-      const parts = plainExercise(alias).split(" ");
+  return catalog.map((exercise): Ranked => {
+    let best: Ranked = { exercise, score: 0, phrase: "", ownName: false, start: 0, length: 0 };
+    for (const alias of [exercise.name, ...(exercise.aliases ?? []), ...(SPOKEN[plainExercise(exercise.name)] ?? [])]) {
+      const phrase = plainExercise(alias), parts = phrase.split(" ");
       if (!parts[0]) continue;
       for (let i = 0; i <= words.length - parts.length; i++) {
         const errors = parts.map((part, j) => part === words[i + j] ? 0 : part.length >= 5 && distance(part, words[i + j]) <= (part.length >= 8 ? 2 : 1) ? 1 : 99);
         if (errors.some((e) => e === 99)) continue;
-        const exact = errors.every((e) => e === 0);
-        score = Math.max(score, parts.join("").length * 2 + (exact ? 10 : 0) + (alias === exercise.name ? 1 : 0));
+        const score = parts.join("").length * 2 + (errors.every((e) => e === 0) ? 10 : 0) + (alias === exercise.name ? 1 : 0);
+        if (score > best.score) best = { exercise, score, phrase, ownName: alias === exercise.name, start: i, length: parts.length };
       }
     }
-    return { exercise, score };
-  }).sort((a, b) => b.score - a.score);
-  return ranked[0]?.score > 0 && ranked[0].score !== ranked[1]?.score ? ranked[0].exercise : null;
+    return best;
+  }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score);
 }
+
+/** Busca en todo el catálogo. Si dos variantes empatan, deja que el coach pregunte. */
+export function matchCatalog(text: string, catalog: Exercise[]): Exercise | null {
+  const ranked = rankCatalog(text, catalog);
+  return ranked[0] && ranked[0].score !== ranked[1]?.score ? ranked[0].exercise : null;
+}
+
+export type FoundExercise = { exercise: Exercise; /** Palabras de la frase que no son el nombre del ejercicio. */ rest: string[] };
+const EQUIPMENT_WORDS = /\b(barra|mancuernas?|maquina|polea|cable|smith)\b/;
+const VAGUE = new Set(["press", "barra", "mancuerna", "mancuernas", "maquina", "polea", "cable", "pecho", "agarre", "brazos", "piernas", "serie", "series", "ejercicio", "peso"]);
+
+/** Reconoce el ejercicio nombrado. Ante una forma corta o ambigua prefiere el que ya está en la sesión de hoy. */
+export function findExercise(text: string, catalog: Exercise[], session: Session | null): FoundExercise | null {
+  const words = plainExercise(text).split(" ").filter(Boolean);
+  const mine = session?.exercises.map((e) => e.exercise) ?? [];
+  const ranked = rankCatalog(text, catalog);
+  if (ranked.length) {
+    const tied = ranked.filter((r) => r.score === ranked[0].score);
+    let pick: Ranked | undefined = tied.find((r) => mine.some((m) => m.id === r.exercise.id)) ?? (tied.length === 1 ? tied[0] : undefined);
+    if (!pick) return null;
+    if (!pick.ownName && !EQUIPMENT_WORDS.test(plainExercise(text)) && !mine.some((m) => m.id === pick!.exercise.id)) {
+      const same = mine.filter((m) => plainExercise(m.name).includes(pick!.phrase));
+      if (same.length === 1) pick = { ...pick, exercise: same[0] };
+    }
+    return { exercise: pick.exercise, rest: words.filter((_, i) => i < pick!.start || i >= pick!.start + pick!.length) };
+  }
+  // "remo", "femoral": una palabra alcanza si en la sesión hay un solo ejercicio así.
+  for (const word of words.filter((w) => w.length >= 4 && !VAGUE.has(w))) {
+    const same = mine.filter((m) => plainExercise(m.name).split(" ").includes(word));
+    if (same.length === 1) return { exercise: same[0], rest: words.filter((w) => w !== word) };
+  }
+  return null;
+}
+
+/** Corrige lo que el dictado del celular suele escuchar mal: "recién hice" llega como "resiste". */
+export function fixDictation(text: string): string {
+  return text.replace(/(^|\s)(?:resist(?:e|i|í|io|ió|o)|resi[eé]n)(?=\s|$)/gi, (match, space: string) => /resi[eé]n/i.test(match) ? `${space}recién` : `${space}recién hice`);
+}
+
+/** Sesión en la que el usuario va mostrando su rutina mientras entrena. */
+export const BUILDING_TITLE = "Armando mi rutina";
+export const FREE_TITLE = "Entrenamiento libre";
+/** Sin lista cerrada de ejercicios: terminar uno no significa terminar el día. */
+export const isOpenSession = (session: Session | null) => session?.title === BUILDING_TITLE || session?.title === FREE_TITLE;
+export const isExerciseDone = (e: SessionExercise) => Boolean(e.stoppedEarly) || (e.targetSets > 0 && e.sets.length >= e.targetSets);
+/** Los que cuentan para "ejercicio 3 de 6": los que se saltearon sin hacer ninguna serie quedan afuera. */
+export const countedExercises = (session: Session | null) => session?.exercises.filter((e) => !(e.stoppedEarly && !e.sets.length)) ?? [];
+/** Solo se pregunta por la entrada en calor en la primera serie del día. */
+export const isFirstSetOfDay = (session: Session) => session.exercises.every((e) => !e.sets.length && !e.warmupChecked);
 
 /** Los brazos no son un único grupo: distinguimos bíceps, tríceps y deltoides. */
 export function primaryMuscle(e: Exercise): string {
