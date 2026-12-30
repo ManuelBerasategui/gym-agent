@@ -142,7 +142,7 @@ export type ActivityHabit = { activity: ActivityKind; time: string };
 export type ScheduledRoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number; modality?: string; equipment?: string };
 
 /** Un ejercicio de una rutina guardada. weightKg null = todavía no sabemos con cuánto. */
-export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null; modality?: TrainingMode; equipment?: string };
+export type RoutineItem = { exerciseId: string; name: string; sets: number; reps: number; weightKg: number | null; modality?: TrainingMode; equipment?: string; /** Viene del plan que cargó el gimnasio. */ gym?: { plan: string; goal: string; label: string; block: string } };
 export type Routine = { key: TemplateKey; title: string; items: RoutineItem[]; custom: boolean; days: DayKey[] };
 
 /** Encuesta inicial. */
@@ -277,6 +277,8 @@ export type BikeDraft = {
 export type ChatState = {
   bikeDraft?: BikeDraft;
   bookingDate?: string;
+  bookingTime?: number;
+  bookingType?: "musculacion" | "funcional" | "boxing";
   routineSetup?: { gym?: boolean; mode?: "plan" | "existing"; split?: "full" | "split"; groups?: TemplateKey[]; extras?: ("cardio" | "calisthenics")[]; cardioType?: "run" | "bike"; weeklyDays?: number; extraDraft?: { exerciseIds: string[]; daysPerWeek?: number } };
   bikeRepeat?: { day: DayKey; time: string; activity: "bike_outdoor" | "bike_fixed" };
   /** Registro a medio completar: el agente está esperando un dato. */
@@ -287,7 +289,7 @@ export type ChatState = {
   routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey; limitationDetails?: boolean } | null;
 };
 /** Ejercicio entendido de una rutina dictada, todavía sin guardar. */
-export type ParsedRoutineItem = { name: string; sets: number; reps: number; weightKg: number | null; known: boolean };
+export type ParsedRoutineItem = { name: string; sets: number; reps: number; weightKg: number | null; known: boolean; /** Solo para crear un ejercicio que no está en el catálogo. */ muscle?: string };
 export const EMPTY_CHAT: ChatState = { pending: null, asking: null };
 
 /** Propuesta del coach para mejorar la rutina. Nunca se aplica sola: el usuario acepta o descarta. */

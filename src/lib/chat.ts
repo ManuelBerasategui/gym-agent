@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, addExerciseToSession } from "@/lib/gym";
 import { findTodaySession, startSession } from "@/lib/plan";
-import { argDay, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, recommendedFullBodyPool, routineLine, routineToToday, saveRoutine } from "@/lib/routines";
+import { argDay, DAY_NAMES, daysLabel, detectDays, detectGroup, getRoutine, parseRoutine, recommendedFullBodyPool, routineLine, ROUTINE_KEYS, routineToToday, saveRoutine } from "@/lib/routines";
 import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
@@ -372,13 +372,23 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext): P
   return workoutTurn(text, state, ctx);
 }
 
+/** Con un plan del gimnasio, "arranco con brazos" o "el día 2" es ese día del plan y no la rutina genérica. */
+async function gymDayFor(text: string): Promise<TemplateKey | null> {
+  const plan = (await Promise.all(ROUTINE_KEYS.map(getRoutine))).filter((r) => r.items.some((i) => i.gym));
+  if (!plan.length) return null;
+  const t = plainExercise(text), number = wordsToDigits(text).match(/\bdia\s+(\d)\b/);
+  if (number) return plan[+number[1] - 1]?.key ?? null;
+  const said = [/pecho/, /hombro/, /espalda/, /piern/, /brazo|biceps|triceps/].filter((word) => word.test(t));
+  return plan.find((r) => said.some((word) => word.test(plainExercise(r.title))))?.key ?? null;
+}
+
 async function startGroupRoutine(text: string, currentSession: Session | null, state: ChatState): Promise<ChatResult | null> {
   if (isQuestion(text) || state.asking === "routine_limitations" || state.asking === "routine_limitation_details") return null;
   const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (!/(\barranco\b|\bempiezo\b|\barrancar\b|\bempezar\b|\bvoy con\b|\bahora hago\b|\bahora arranco\b|\bhoy hago\b|\bhagamos\b|\bquiero arrancar\b|\bquiero empezar\b|\bquiero entrenar\b)/.test(normalized)) return null;
   // Si nombró un ejercicio puntual, conservar el flujo de ese ejercicio.
   if (parseRoutine(text).length) return null;
-  const key = detectGroup(text);
+  const key = await gymDayFor(text) ?? detectGroup(text);
   if (!key) return null;
   let routine = await getRoutine(key);
   // create_routine guarda primero en la sesión de hoy. Si todavía no existe una plantilla
@@ -668,8 +678,9 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
 }
 
 /** Lo que la IA necesita saber del momento: qué está haciendo, qué ya hizo y qué quedó preguntado. */
-function coachContext(state: ChatState, ctx: ChatContext) {
+async function coachContext(state: ChatState, ctx: ChatContext) {
   const { session, brief } = ctx, current = currentSessionExercise(session);
+  const saved = (await Promise.all(ROUTINE_KEYS.map(getRoutine)).catch(() => [])).filter((r) => r.custom && r.items.length);
   return {
     fecha: brief.date,
     planDeHoy: brief.isRestDay ? "descanso" : brief.title,
@@ -685,6 +696,10 @@ function coachContext(state: ChatState, ctx: ChatContext) {
         hechas: e.sets.map((s) => `${s.reps}x${s.weightKg}kg`), terminado: isExerciseDone(e), anterior: e.previous ? `${e.previous.reps}x${e.previous.weightKg}kg` : null,
       })),
     } : null,
+    // La rutina ya es parte de la cuenta: el coach no tiene que pedirla.
+    rutinaGuardada: saved.length ? { origen: saved.some((r) => r.items.some((i) => i.gym)) ? "la cargó el gimnasio; ya está en la cuenta, no se la pidas" : "propia; ya está en la cuenta, no se la pidas",
+      dias: saved.map((r) => ({ titulo: r.title, dias: r.days.map((d) => DAY_NAMES[d]).join(", ") || "sin día fijo", ejercicios: r.items.map((i) => `${i.name}${i.gym && i.gym.label.toLowerCase() !== i.name.toLowerCase() ? ` (en el gimnasio: ${i.gym.label})` : ""} ${i.sets}x${i.reps}${i.weightKg ? ` ${i.weightKg}kg` : ""}`).join("; ") })) } : null,
+    reservas: "Las clases se reservan en Inicio > Reservar o por este chat. La sede ya está asignada en la cuenta. No existe ningún código para unirse.",
   };
 }
 
@@ -701,7 +716,7 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
   const startGroup = await startGroupRoutine(lastText, ctx.session, state);
   if (startGroup) return startGroup;
   const sent = [...messages.slice(0, -1), { role: "user" as const, text: lastText }];
-  const { data, error } = await supabase.functions.invoke("coach", { body: { messages: sent, context: coachContext(state, ctx) } });
+  const { data, error } = await supabase.functions.invoke("coach", { body: { messages: sent, context: await coachContext(state, ctx) } });
   if (!error && data?.reply) {
     if (data.finished) {
       const open = ctx.session ?? null;

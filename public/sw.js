@@ -4,8 +4,8 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "Gym Agent";
   const options = {
     body: payload.body || "Tu coach tiene algo para vos.",
-    icon: "/icon.svg",
-    badge: "/icon.svg",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
     data: { url: payload.url || "/" },
     tag: payload.tag || "gym-agent-notification",
     renotify: true,

@@ -1,0 +1,36 @@
+.plan{display:grid;gap:14px;padding:10px 0 120px}
+.plan svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.plan>header{padding:20px 18px;border-radius:22px;background:#2ecc71;color:#06331d}
+.plan h2{margin:0;font-size:21px;font-weight:750;line-height:1.25;letter-spacing:-.3px;text-transform:uppercase}
+.plan>header span{display:inline-block;margin-top:10px;padding:5px 12px;border-radius:14px;background:rgba(255,255,255,.4);font-size:13px;font-weight:700;text-transform:uppercase}
+.tabs{display:flex;gap:9px;overflow-x:auto;scrollbar-width:none}
+.tabs button{display:flex;align-items:center;justify-content:center;gap:7px;flex:1 0 68px;min-height:46px;border:1px solid var(--line);border-radius:23px;background:var(--surface);color:#59616b;font-size:17px;font-weight:650}
+.tabs svg{width:18px;height:18px}
+.tabs button[aria-pressed=true]{border-color:#2ecc71;background:#2ecc71;color:#06331d}
+.title h3{margin:0;font-size:20px;font-weight:700}
+.title p{margin:2px 0 0;color:var(--muted);font-size:14px}
+.title p::first-letter{text-transform:uppercase}
+.block{overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.block h4{display:flex;align-items:center;justify-content:space-between;margin:0;padding:13px 16px;background:#1f8f4e;color:#fff;font-size:16px;font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+.block[data-final] h4{background:#d81f1f}
+.block h4 b{display:grid;place-items:center;width:27px;height:27px;border-radius:50%;background:rgba(255,255,255,.22);font-size:14px}
+.block article{padding:14px 14px 16px}
+.block article+article{border-top:1px solid var(--line)}
+.name{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+.name strong{font-size:16px;font-weight:650;text-transform:uppercase}
+.name button{display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;background:transparent;color:#17a65a}
+.name svg{width:30px;height:30px}
+.block dl{display:grid;grid-template-columns:1fr 1fr 1.7fr;margin:8px 0 0;padding:10px 0;border-radius:14px;background:#f4f6f9;text-align:center}
+.block dl>div+div{border-left:1px solid #dfe3e8}
+.block dt{color:var(--muted);font-size:13px}
+.block dd{display:grid;place-items:center;min-height:44px;margin:0;font-size:18px;font-weight:700}
+.block dd button{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 6px;border:0;background:transparent;color:inherit;font-size:18px;font-weight:700;white-space:nowrap}
+.block dd svg{width:28px;height:28px;padding:6px;border-radius:50%;background:#dcf6e6;color:#17864a}
+.block form{display:flex;align-items:end;gap:10px;margin-top:12px}
+.block form label{display:grid;flex:1;gap:5px;color:var(--muted);font-size:13px}
+.block form input{width:100%;min-height:48px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:17px}
+.block form button{min-height:48px;padding:0 20px}
+.edit{min-height:44px;border:0;background:transparent;color:#0c6b3f;font-size:15px;font-weight:650}
+.bring{display:grid;gap:10px;padding:18px;border:1px solid #bfe6cf;border-radius:18px;background:#eefaf3}
+.bring h3{margin:0;font-size:18px;font-weight:700}
+.bring p{margin:0;color:#48525c;font-size:14px;line-height:1.45}

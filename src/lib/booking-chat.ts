@@ -1,5 +1,6 @@
 import { plainExercise } from "@/lib/adaptive";
-import { bookSlot, cancelReservation, getGymHome, getSlots, slotDay, slotTime, type Slot } from "@/lib/gyms";
+import { BOOKING_DAYS, bookClass, cancelClass, CLASS_TYPES, classesOn, myClasses, mySede, type ClassKey, type GymClass } from "@/lib/classes";
+import { slotDay } from "@/lib/gyms";
 import { argDate, dayOf, shiftDate, WEEK_DAYS } from "@/lib/schedule-model";
 import { wordsToDigits } from "@/lib/voice";
 import { EMPTY_CHAT } from "@/types/gym";
@@ -30,51 +31,57 @@ export function parseWhen(text: string, today: string): { date: string | null; m
   return { date, minutes: hour * 60 + extra, explicit: pm || am || hour > 12 };
 }
 
-const minutesOf = (iso: string) => { const [h, m] = slotTime(iso).split(":").map(Number); return h * 60 + m; };
-function nearest(slots: Slot[], minutes: number, explicit: boolean): Slot | null {
-  const options = explicit || minutes >= 720 ? [minutes] : [minutes, minutes + 720];
-  for (const value of options) { const hit = slots.find((s) => minutesOf(s.startsAt) === value); if (hit) return hit; }
-  return null;
+const minutesOf = (c: GymClass) => { const [h, m] = c.time.split(":").map(Number); return h * 60 + m; };
+/** Las clases de esa hora. "A las 7" puede ser de la mañana o de la tarde: gana la primera que exista. */
+function atTime(classes: GymClass[], minutes: number, explicit: boolean): GymClass[] {
+  for (const value of explicit || minutes >= 720 ? [minutes] : [minutes, minutes + 720]) { const hits = classes.filter((c) => minutesOf(c) === value); if (hits.length) return hits; }
+  return [];
 }
+const typeOf = (t: string): ClassKey | undefined => /\bfuncional\b/.test(t) ? "funcional" : /\b(box\w*|boxeo)\b/.test(t) ? "boxing" : /\bmusculacion\b/.test(t) ? "musculacion" : undefined;
 
-/** Reservas por chat: "quiero ir mañana a las 3 de la tarde", "cancelá mi turno", "¿qué turnos tengo?". */
+/** Reservas por chat: "quiero ir mañana a las 3 de la tarde", "cancelá mi clase", "¿qué turnos tengo?". */
 export async function bookingTurn(text: string, state: ChatState, ctx: ChatContext): Promise<ChatResult | null> {
   const t = plainExercise(text), today = argDate();
   const say = (reply: string, next: ChatState = EMPTY_CHAT): ChatResult => ({ reply, state: next, session: ctx.session });
-  const about = /\b(turnos?|reservas?|reservame|reservar|reserve|lugar)\b/.test(t);
-  const when = parseWhen(text, today), answering = state.asking === "booking_time";
+  const about = /\b(turnos?|reservas?|reservame|reservar|reserve|lugar|clases?)\b/.test(t);
+  const when = parseWhen(text, today), answering = state.asking === "booking_time", named = typeOf(t);
   if (/\bmaquina\b/.test(t)) return null;
-  const list = about && /\b(que|cuales|cuando|tengo|mis)\b/.test(t) && !/\b(quiero|reservame|reservar|cancel\w*)\b/.test(t);
+  const list = about && /\b(que|cuales|cuando|tengo|mis)\b/.test(t) && !/\b(quiero|reservame|reservar|cancel\w*|hay)\b/.test(t);
   const cancel = about && /\b(cancela\w*|cancelar|anula\w*|borra\w*|saca\w*)\b/.test(t);
   const going = /\b(quiero ir|voy a ir|puedo ir|quisiera ir|voy manana|voy hoy|anotame|agendame)\b/.test(t) && (when.minutes !== null || when.date !== null) && !/\brutina\b/.test(t);
-  if (!list && !cancel && !going && !(about && !/\?/.test(text)) && !(about && when.date) && !(answering && (when.minutes !== null || when.date !== null))) return null;
+  if (!list && !cancel && !going && !(about && !/\?/.test(text)) && !(about && when.date) && !(answering && (when.minutes !== null || when.date !== null || named))) return null;
 
-  const home = await getGymHome();
-  if (!home.available) return null;
-  if (!home.gym) return say("Todavía no estás unido a tu gimnasio. Tocá “Unirme” en Inicio con el código que te dan en recepción y te reservo.");
-  const { gym, next } = home;
-  const label = (iso: string) => `${slotDay(iso)} a las ${slotTime(iso)}`;
-  if (list) return say(next.length ? `Tenés reservado ${next.map((r) => label(r.startsAt)).join(", ")}.` : "No tenés turnos reservados. ¿Para cuándo querés uno?", next.length ? EMPTY_CHAT : { ...EMPTY_CHAT, asking: "booking_time" });
+  const mine = myClasses(), sede = mySede();
+  const label = (c: GymClass) => `${slotDay(c.startsAt)} a las ${c.time}`;
+  const ask = (reply: string, patch: Partial<ChatState> = {}) => say(reply, { ...EMPTY_CHAT, asking: "booking_time", ...patch });
+  if (list) return mine.length ? say(`Tenés reservado ${mine.map((c) => `${c.name} ${label(c)}`).join(", ")}.`) : ask("No tenés clases reservadas. ¿Para cuándo querés una?");
   if (cancel) {
-    const options = next.filter((r) => (!when.date || argDate(new Date(r.startsAt)) === when.date) && (when.minutes === null || [when.minutes, when.minutes + 720].includes(minutesOf(r.startsAt))));
+    const options = mine.filter((c) => (!when.date || c.date === when.date) && (!named || c.type === named) && (when.minutes === null || [when.minutes, when.minutes + 720].includes(minutesOf(c))));
     if (!options.length) return say("No encontré esa reserva.");
-    if (options.length > 1) return say(`¿Cuál cancelo: ${new Intl.ListFormat("es", { type: "disjunction" }).format(options.map((r) => label(r.startsAt)))}? Decime el día y la hora, por ejemplo: "cancelá el turno de ${label(options[0].startsAt)}".`);
-    await cancelReservation(options[0].id);
-    return say(`Listo, cancelé el turno de ${label(options[0].startsAt)}.`);
+    if (options.length > 1) return say(`¿Cuál cancelo: ${new Intl.ListFormat("es", { type: "disjunction" }).format(options.map(label))}? Decime el día y la hora, por ejemplo: "cancelá la clase, ${label(options[0])}".`);
+    try { cancelClass(options[0].id); } catch (e) { return say((e as Error).message); }
+    return say(`Listo, cancelé ${options[0].name}, ${label(options[0])}.`);
   }
-  const date = when.date ?? (answering ? state.bookingDate : null) ?? null;
-  if (!date) return say("¿Qué día y a qué hora querés ir?", { ...EMPTY_CHAT, asking: "booking_time" });
-  const slots = await getSlots(gym.id, date), open = slots.filter((s) => s.free > 0 && !s.mine);
-  const day = slots[0] ? slotDay(slots[0].startsAt) : "ese día";
-  if (!slots.length) return say(`${gym.name} no tiene horarios ${day}. ¿Qué otro día te sirve?`, { ...EMPTY_CHAT, asking: "booking_time" });
-  if (when.minutes === null) return say(`¿A qué hora ${day}? Hay lugar de ${slotTime(open[0]?.startsAt ?? slots[0].startsAt)} a ${slotTime(open.at(-1)?.startsAt ?? slots.at(-1)!.startsAt)}.`, { ...EMPTY_CHAT, asking: "booking_time", bookingDate: date });
-  const slot = nearest(slots, when.minutes, when.explicit);
-  if (slot?.mine) return say(`Ya tenés reservado ${label(slot.startsAt)}.`);
-  if (!slot || !slot.free) {
-    const target = when.explicit || when.minutes >= 720 ? when.minutes : when.minutes + (when.minutes < 420 ? 720 : 0);
-    const close = [...open].sort((a, b) => Math.abs(minutesOf(a.startsAt) - target) - Math.abs(minutesOf(b.startsAt) - target)).slice(0, 2).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    return say(`A esa hora ${slot ? "está completo" : "no hay turno"}.${close.length ? ` ¿Te sirve ${close.map((s) => slotTime(s.startsAt)).join(" o ")}?` : " ¿Probamos otro día?"}`, { ...EMPTY_CHAT, asking: "booking_time", bookingDate: date });
+  const type = named ?? (answering ? state.bookingType : undefined), date = when.date ?? (answering ? state.bookingDate : undefined);
+  const minutes = when.minutes ?? (answering ? state.bookingTime ?? null : null), explicit = when.minutes === null || when.explicit;
+  if (!date) return ask("¿Qué día y a qué hora querés ir?", { bookingType: type, bookingTime: minutes ?? undefined });
+  if (date > shiftDate(today, BOOKING_DAYS)) return ask(`Se puede reservar hasta ${BOOKING_DAYS} días antes. ¿Qué otro día te sirve?`, { bookingType: type });
+  const all = classesOn(sede, date), day = slotDay(`${date}T12:00:00-03:00`);
+  if (!all.length) return ask(`No hay clases ${day}. ¿Qué otro día te sirve?`, { bookingType: type });
+  // Sin aclarar cuál, "ir al gimnasio" es musculación.
+  const wanted = all.filter((c) => c.type === (type ?? "musculacion")), open = wanted.filter((c) => c.booked < c.capacity && !c.mine);
+  const typeName = CLASS_TYPES.find((x) => x.key === (type ?? "musculacion"))!.name;
+  if (minutes === null) return ask(open.length ? `¿A qué hora ${day}? Hay ${typeName} ${open.length > 4 ? `de ${open[0].time} a ${open.at(-1)!.time}` : `a las ${open.map((c) => c.time).join(", ")}`}.` : `No quedan lugares en ${typeName} ${day}. ¿Probamos otro día?`, { bookingDate: date, bookingType: type ?? "musculacion" });
+  let hits = atTime(wanted, minutes, explicit);
+  if (!hits.length && !type) hits = atTime(all, minutes, explicit);
+  if (hits.length > 1) return ask(`A las ${hits[0].time} hay ${hits.map((c) => CLASS_TYPES.find((x) => x.key === c.type)!.name).join(" y ")}. ¿Cuál reservo?`, { bookingDate: date, bookingTime: minutesOf(hits[0]) });
+  const hit = hits[0];
+  if (hit?.mine) return say(`Ya tenés reservado ${hit.name} ${label(hit)}.`);
+  if (!hit || hit.booked >= hit.capacity) {
+    const target = explicit || minutes >= 720 ? minutes : minutes + (minutes < 420 ? 720 : 0);
+    const close = [...open].sort((a, b) => Math.abs(minutesOf(a) - target) - Math.abs(minutesOf(b) - target)).slice(0, 2).sort((a, b) => a.time.localeCompare(b.time));
+    return ask(`A esa hora ${hit ? "está completo" : `no hay ${type ? typeName : "clases"}`}.${close.length ? ` ¿Te sirve ${close.map((c) => c.time).join(" o ")}?` : " ¿Probamos otro día?"}`, { bookingDate: date, bookingType: type });
   }
-  await bookSlot(gym.id, slot.startsAt);
-  return say(`Listo, te reservé ${label(slot.startsAt)} en ${gym.name}.`);
+  try { bookClass(hit.id); } catch (e) { return say((e as Error).message); }
+  return say(`Listo, te reservé ${hit.name} ${label(hit)}.`);
 }

@@ -166,7 +166,7 @@ export async function getRoutine(key: TemplateKey): Promise<Routine> {
       ? variantNames.map((name) => pool.find((item) => item.name === name)!) : pool;
     const { data: exerciseRows } = await supabase.from("exercises").select("id,modality,equipment").in("id", items.map((item) => item.exerciseId));
     const metadata = new Map((exerciseRows ?? []).map((exercise: any) => [exercise.id, exercise]));
-    return { key, title: key === "full" ? "Full body" : own.title, items: items.map((item) => ({ ...item, modality: item.modality ?? metadata.get(item.exerciseId)?.modality ?? "weights", equipment: item.equipment ?? metadata.get(item.exerciseId)?.equipment })), custom: true, days };
+    return { key, title: key === "full" && !pool.some((item) => item.gym) ? "Full body" : own.title, items: items.map((item) => ({ ...item, modality: item.modality ?? metadata.get(item.exerciseId)?.modality ?? "weights", equipment: item.equipment ?? metadata.get(item.exerciseId)?.equipment })), custom: true, days };
   }
   const { data: exs } = await supabase.from("exercises").select("*").in("name", TEMPLATES[key].exercises);
   const items = TEMPLATES[key].exercises.map((n) => (exs ?? []).find((e: any) => e.name === n)).filter(Boolean)
@@ -174,12 +174,19 @@ export async function getRoutine(key: TemplateKey): Promise<Routine> {
   return { key, title: TEMPLATES[key].title, items, custom: false, days };
 }
 
+/** Título de cada rutina para la semana y el calendario: el del gimnasio, si vino de ahí. */
+export async function routineTitles(): Promise<Record<TemplateKey, string>> {
+  const { data } = await supabase.from("user_routines").select("key,title,items").eq("user_id", await ensureAuth());
+  const own = (data ?? []).filter((r: any) => (r.items as RoutineItem[]).some((i) => i.gym)).map((r: any) => [r.key, r.title]);
+  return { ...Object.fromEntries(ROUTINE_KEYS.map((k) => [k, TEMPLATES[k].title])), ...Object.fromEntries(own) } as Record<TemplateKey, string>;
+}
+
 export async function getRoutines(): Promise<Routine[]> {
   return Promise.all(ROUTINE_KEYS.map(getRoutine));
 }
 
 /** Busca cada ejercicio en el catálogo; los que no existen se crean como ejercicios propios del usuario. */
-async function resolveExercises(items: ParsedItem[], key: TemplateKey): Promise<RoutineItem[]> {
+export async function resolveExercises(items: ParsedItem[], key: TemplateKey): Promise<RoutineItem[]> {
   const uid = await ensureAuth();
   const { data: exs, error } = await supabase.from("exercises").select("id, name, aliases, modality, equipment");
   if (error) throw new Error(error.message);
@@ -188,7 +195,7 @@ async function resolveExercises(items: ParsedItem[], key: TemplateKey): Promise<
   if (missing.length) {
     const muscle = { push: "Pecho", pull: "Espalda", legs: "Piernas", full: "Cuerpo completo" }[key];
     const { data: added, error: e } = await supabase.from("exercises").insert(missing.map((m) => ({
-      name: m.name, owner: uid, muscle_group: muscle, swap_group: `propio_${plain(m.name).replace(/\W+/g, "_")}`,
+      name: m.name, owner: uid, muscle_group: m.muscle ?? muscle, swap_group: `propio_${plain(m.name).replace(/\W+/g, "_")}`,
       default_sets: m.sets, default_reps: m.reps, default_weight_kg: m.weightKg ?? 0, rest_seconds: 90,
     }))).select("id, name, aliases, modality, equipment");
     if (e) throw new Error(e.message);
@@ -204,7 +211,11 @@ async function resolveExercises(items: ParsedItem[], key: TemplateKey): Promise<
 export async function saveRoutine(key: TemplateKey, items: ParsedItem[], days: DayKey[] = [], title?: string): Promise<Routine> {
   if (!items.length) throw new Error("No encontré ejercicios en la rutina.");
   const uid = await ensureAuth();
-  const resolved = await resolveExercises(items, key);
+  const [resolved, { data: before }] = await Promise.all([resolveExercises(items, key), supabase.from("user_routines").select("title,items").eq("user_id", uid).eq("key", key).maybeSingle()]);
+  // Editar una rutina del gimnasio no le saca el nombre del plan ni los bloques.
+  const old = (before?.items ?? []) as RoutineItem[], fromGym = old.some((i) => i.gym);
+  if (fromGym) for (const item of resolved) { const gym = old.find((i) => i.exerciseId === item.exerciseId)?.gym; if (gym) item.gym = gym; }
+  title ??= fromGym && resolved.some((i) => i.gym) ? before!.title : undefined;
   const { error } = await supabase.from("user_routines").upsert({ user_id: uid, key, title: (title ?? TEMPLATES[key].title).slice(0, 60), items: resolved, updated_at: new Date().toISOString() });
   if (error) throw new Error(error.message);
   if (days.length) await setPrefs({ plan: Object.fromEntries(days.map((d) => [d, key])) as Partial<Record<DayKey, TemplateKey>> });

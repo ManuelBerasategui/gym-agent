@@ -1,16 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getGymPlan, loadGymPlan, type GymPlan } from "@/lib/gym-plan";
+import { clearConversation } from "@/lib/chat-store";
 import { getPrefs, setPrefs } from "@/lib/plan";
 import { getRoutines, parseRoutine, routineLine, saveRoutine } from "@/lib/routines";
 import type { DayKey, Routine, ScheduledRoutineItem, Session, TemplateKey, TrainingMode } from "@/types/gym";
+import GymPlanScreen from "./GymPlanScreen";
+import planCss from "./GymPlan.module.css";
 import css from "./Structure.module.css";
 
 const WEEK: [DayKey, string][] = [["mon", "L"], ["tue", "M"], ["wed", "M"], ["thu", "J"], ["fri", "V"], ["sat", "S"], ["sun", "D"]];
 const toText = (r: Routine) => r.items.map((i) => i.modality === "cardio" ? `${i.name} ${i.reps} min` : `${i.name} ${i.sets}x${i.reps}${i.modality === "weights" && i.weightKg ? ` ${String(i.weightKg).replace(".", ",")} kg` : ""}`).join("\n");
 
 /** Mi rutina: lo que hacés cada día, por escrito, como en el papel del gimnasio. Se edita escribiendo. */
-export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["weights"] }: { onCoach?: () => void; todaySession?: Session | null; allowedModes?: TrainingMode[] }) {
+export default function RoutineScreen({ onCoach, onTrain, onLoaded, todaySession, allowedModes = ["weights"] }: { onCoach?: () => void; onTrain: (key: TemplateKey) => Promise<void>; onLoaded: () => void; todaySession?: Session | null; allowedModes?: TrainingMode[] }) {
   const [routines, setRoutines] = useState<Routine[] | null>(null);
   const [plannedExtras, setPlannedExtras] = useState<Partial<Record<DayKey, ScheduledRoutineItem[]>>>({});
   const [editing, setEditing] = useState<TemplateKey | null>(null);
@@ -18,8 +22,12 @@ export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [plan, setPlan] = useState<GymPlan | null>(null);
+  const [asText, setAsText] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
   useEffect(() => {
-    void Promise.all([getRoutines(), getPrefs()]).then(([saved, prefs]) => { setRoutines(saved); setPlannedExtras(prefs.trainingExtraItems); })
+    void Promise.all([getRoutines(), getPrefs(), getGymPlan()]).then(([saved, prefs, gymPlan]) => { setRoutines(saved); setPlannedExtras(prefs.trainingExtraItems); setPlan(gymPlan); })
       .catch(() => setError("No pudimos cargar tu rutina."));
   }, []);
 
@@ -32,6 +40,15 @@ export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["
       setRoutines((all) => all?.map((x) => (x.key === key ? r : x)) ?? null); setEditing(null);
     } catch { setError("No se pudo guardar. Probá de nuevo."); } finally { setSaving(false); }
   }
+
+  async function bringPlan() {
+    if (routines?.some((r) => r.custom) && !confirming) { setConfirming(true); return; }
+    setSaving(true); setError("");
+    try { await loadGymPlan(); if (!todaySession) clearConversation(); const [saved, gymPlan] = await Promise.all([getRoutines(), getGymPlan()]); setRoutines(saved); setPlan(gymPlan); setAsText(false); setConfirming(false); onLoaded(); }
+    catch { setError("No pudimos traer la rutina. Probá de nuevo."); } finally { setSaving(false); }
+  }
+  /** Al volver de editar, se muestra lo último que quedó guardado. */
+  async function showPlan() { setPlan(await getGymPlan().catch(() => plan)); setAsText(false); onLoaded(); }
 
   async function toggleDay(r: Routine, day: DayKey) {
     const on = r.days.includes(day);
@@ -49,6 +66,7 @@ export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["
   </article>;
 
   if (!routines) return <section className={css.routineList}>{todayCard}<p className={css.routineHint}>{error || "Cargando tus rutinas guardadas…"}</p></section>;
+  if (plan && !asText) return <GymPlanScreen plan={plan} onTrain={onTrain} onEdit={() => setAsText(true)} />;
   const filtered = routines.map((routine) => ({ ...routine, items: routine.items.filter((item) => allowedModes.includes(item.modality ?? "weights")) })).filter((routine) => routine.items.length);
   const mine = filtered.filter((r) => (r.custom || r.days.length) && r.title !== todaySession?.title).sort((a, b) => Number(b.custom) - Number(a.custom));
   const others = filtered.filter((r) => !mine.includes(r));
@@ -80,6 +98,13 @@ export default function RoutineScreen({ onCoach, todaySession, allowedModes = ["
   </article>;
 
   return <section className={css.routineList}>
+    {plan ? <button className={planCss.edit} onClick={() => void showPlan()}>‹ Volver a la rutina del gimnasio</button> : <div className={planCss.bring}>
+      <h3>¿Ya entrenás en Training Center?</h3>
+      <p>{confirming ? "Tu rutina actual se reemplaza por la del gimnasio. Tu historial no se toca." : "Traé la rutina que te cargaron los profes. Por ahora es una de muestra."}</p>
+      <button className="button button-primary full-button" disabled={saving} onClick={() => void bringPlan()}>{saving ? "Trayendo tu rutina…" : confirming ? "Sí, reemplazarla" : "Traer mi rutina del gimnasio"}</button>
+      {confirming && <button className={planCss.edit} onClick={() => setConfirming(false)}>Dejar la mía</button>}
+      {error && !editing && <p className="inline-error" role="alert">{error}</p>}
+    </div>}
     {todayCard}
     {extraCards}
     <button className={`${css.block} ${css.routineCoach}`} onClick={onCoach}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getGymHome, getJoinCode, getMembers, saveGymSettings, sendGymMessage, setFollowing, slotDay, slotTime, type Gym } from "@/lib/gyms";
+import { getGymHome, getMembers, saveGymSettings, sendGymMessage, setFollowing, slotDay, slotTime, type Gym } from "@/lib/gyms";
 import { byUrgency, memberAlert, type MemberAlert, type MemberRow } from "@/lib/member-alerts";
 import { argDate } from "@/lib/schedule-model";
 import css from "./Gym.module.css";
@@ -16,7 +16,6 @@ const message = (e: unknown) => e instanceof Error ? e.message : "No se pudo. Pr
 export default function StaffScreen() {
   const [gym, setGym] = useState<Gym | null>(null);
   const [members, setMembers] = useState<MemberRow[] | null>(null);
-  const [code, setCode] = useState("");
   const [tab, setTab] = useState<Tab>("attention");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -27,8 +26,7 @@ export default function StaffScreen() {
       const home = await getGymHome();
       if (!home.gym || home.gym.role === "member") throw new Error("Este panel es para el equipo del gimnasio.");
       setGym(home.gym);
-      const [rows, joinCode] = await Promise.all([getMembers(home.gym), getJoinCode(home.gym.id)]);
-      setMembers(rows); setCode(joinCode);
+      setMembers(await getMembers(home.gym));
     } catch (e) { setError(message(e)); }
   }, []);
   // La primera carga y las siguientes pasan por la misma función.
@@ -49,9 +47,8 @@ export default function StaffScreen() {
     </div>
     {tab === "all" && items.length > 8 && <input className={css.search} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nombre" aria-label="Buscar por nombre" />}
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {!shown.length && <p className={css.muted}>{!items.length ? "Todavía no hay socios. Pasales el código de abajo." : tab === "attention" ? "Todo en orden: nadie necesita un empujón hoy." : tab === "today" ? "No hay turnos reservados para lo que queda del día." : "No encontré a nadie con ese nombre."}</p>}
+    {!shown.length && <p className={css.muted}>{!items.length ? "Todavía no hay socios cargados." : tab === "attention" ? "Todo en orden: nadie necesita un empujón hoy." : tab === "today" ? "No hay turnos reservados para lo que queda del día." : "No encontré a nadie con ese nombre."}</p>}
     {shown.map((item) => <MemberCard key={item.member.userId} item={item} gym={gym} open={selected === item.member.userId} onToggle={() => setSelected(selected === item.member.userId ? null : item.member.userId)} onChanged={load} />)}
-    <div className={css.card}><div className={css.head}><div><small>CÓDIGO PARA SOCIOS</small><h3 className={css.code}>{code}</h3></div><button className={css.small} onClick={() => void navigator.clipboard?.writeText(code)}>Copiar</button></div></div>
     {gym.role === "admin" && <Settings gym={gym} onSaved={load} />}
   </section>;
 }

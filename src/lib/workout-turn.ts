@@ -152,6 +152,9 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
   const found = findExercise(text, catalog, session);
   const performed = reportsExercise(text);
   const spoken = parseSpokenSet(text);
+  // "Hice 8" son repeticiones; con peso, un número chico podría ser la cantidad de series y se pregunta.
+  const onlyNumber = wordsToDigits(text).trim().match(/^(?:hice|saque|meti)\s+(\d{1,2})$/), now = session && currentSessionExercise(session);
+  if (onlyNumber && now && spoken.reps === null && spoken.sets === null && spoken.ordinal === null && +onlyNumber[1] > 0 && (isNoLoad(now) || +onlyNumber[1] > 5)) { spoken.reps = +onlyNumber[1]; spoken.weightKg = null; }
   const hasData = spoken.reps !== null || spoken.weightKg !== null;
 
   if (session && !found && /\b(ocupad[ao]|hay gente|hay cola)\b/.test(t)) {

@@ -1,8 +1,9 @@
 import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
-import { findTodaySession, getDailyBrief, getPrefs, TEMPLATES } from "@/lib/plan";
+import { findTodaySession, getDailyBrief, getPrefs } from "@/lib/plan";
+import { routineTitles } from "@/lib/routines";
 import { parseVoice } from "@/lib/voice";
-import type { AgentBoot, CalendarDay, DayKey, HistoryDay, HistoryOverview, Session, UserPrefs, VoiceIntent, WeekDay } from "@/types/gym";
+import type { AgentBoot, CalendarDay, DayKey, HistoryDay, HistoryOverview, Session, TemplateKey, UserPrefs, VoiceIntent, WeekDay } from "@/types/gym";
 import { dayPlan } from "@/lib/schedule-model";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -47,7 +48,7 @@ export function computeStreak(history: HistoryDay[]): number {
 
 /** Vista calendario de un mes: qué tocaba (plan) y qué hizo. month: 1-12. */
 export async function getCalendar(year: number, month: number): Promise<CalendarDay[]> {
-  const [prefs, history] = await Promise.all([getPrefs(), getHistory(120)]);
+  const [prefs, history, titles] = await Promise.all([getPrefs(), getHistory(120), routineTitles()]);
   const done = new Map(history.map((h) => [h.date, h]));
   const today = ymd(new Date());
   const last = new Date(year, month, 0).getDate();
@@ -56,7 +57,7 @@ export async function getCalendar(year: number, month: number): Promise<Calendar
     const dow = DAYS[new Date(year, month - 1, i + 1).getDay()];
     const planned = prefs.plan[dow] ?? null;
     const schedule = dayPlan(prefs, date);
-    return { date, planned, plannedTitle: schedule?.kind === "gym" ? TEMPLATES[schedule.key].title : schedule?.kind === "activity" ?
+    return { date, planned, plannedTitle: schedule?.kind === "gym" ? titles[schedule.key] : schedule?.kind === "activity" ?
       schedule.activity === "bike_outdoor" ? "Bicicleta al aire libre" : schedule.activity === "bike_fixed" ? "Bicicleta fija" : schedule.activity === "cardio" ? "Cardio" : "Calistenia" : null,
       done: done.get(date) ?? null, isToday: date === today };
   });
@@ -69,12 +70,12 @@ const mondayOf = (date: string) => { const d = new Date(`${date}T12:00:00-03:00`
 const shift = (d: Date, days: number) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + days); return x; };
 
 /** Semana actual de lunes a domingo: qué toca y qué se hizo. */
-export function buildWeek(prefs: UserPrefs, history: HistoryDay[]): WeekDay[] {
+export function buildWeek(prefs: UserPrefs, history: HistoryDay[], titles: Record<TemplateKey, string>): WeekDay[] {
   const today = ymd(new Date()), monday = mondayOf(today), done = new Set(history.map((h) => h.date));
   return WEEK_LABELS.map((label, i) => {
     const date = ymd(shift(monday, i)), schedule = dayPlan(prefs, date);
     return { date, label, day: Number(date.slice(8)), isToday: date === today,
-      plannedTitle: schedule?.kind === "gym" ? TEMPLATES[schedule.key].title : schedule?.kind === "activity" ?
+      plannedTitle: schedule?.kind === "gym" ? titles[schedule.key] : schedule?.kind === "activity" ?
         schedule.activity === "bike_outdoor" ? "Bicicleta al aire libre" : schedule.activity === "bike_fixed" ? "Bicicleta fija" : schedule.activity === "cardio" ? "Cardio" : "Calistenia" : null,
       done: done.has(date) };
   });
@@ -109,7 +110,7 @@ export async function getHistoryOverview(): Promise<HistoryOverview> {
 
 /** Una sola llamada para armar la pantalla principal: plan, propuesta de hoy, sesión y racha. */
 export async function bootAgent(): Promise<AgentBoot> {
-  const [prefs, session, history] = await Promise.all([getPrefs(), findTodaySession(), getHistory(30)]);
+  const [prefs, session, history, titles] = await Promise.all([getPrefs(), findTodaySession(), getHistory(30), routineTitles()]);
   const brief = await getDailyBrief();
   const today = ymd(new Date());
   const weekStart = new Date(Date.now() - ((new Date().getDay() + 6) % 7) * 86400000);
@@ -121,7 +122,7 @@ export async function bootAgent(): Promise<AgentBoot> {
     brief.notificationBody = brief.headline;
   }
   return { prefs, brief, session, streakDays: computeStreak(history), weekDone, weekPlanned, doneToday,
-    week: buildWeek(prefs, history), recent: history.filter((h) => h.date !== today).slice(0, 3) };
+    week: buildWeek(prefs, history, titles), recent: history.filter((h) => h.date !== today).slice(0, 3) };
 }
 
 /** Interpreta cualquier frase hablada: registrar series, "máquina ocupada" o "terminé". */

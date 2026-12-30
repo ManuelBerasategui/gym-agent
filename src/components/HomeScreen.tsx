@@ -84,9 +84,10 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       <p className="brief-headline">{today.copy}</p>
       {session && !boot.doneToday && total > 0 && <div className={css.progress} aria-label={`${done} de ${total} series`}><span style={{ width: `${(done / total) * 100}%` }} /></div>}
       {today.action && <button className="button button-primary full-button" onClick={today.action.run} disabled={busy}>{today.action.label} <span aria-hidden="true">→</span></button>}
+      {today.kicker === "PRIMER PASO" && <button className={css.bringPlan} onClick={() => onNavigate("routine")}>Ya tengo una en Training Center</button>}
     </article>
 
-    <GymCard onStaff={() => onNavigate("gym")} />
+    <GymCard onStaff={() => onNavigate("gym")} onBook={() => onNavigate("classes")} />
 
     {proposal && <section className={`${css.block} ${css.proposal}`} aria-label="Sugerencia del coach">
       <small>TU COACH SUGIERE</small>

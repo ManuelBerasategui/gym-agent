@@ -176,3 +176,4 @@
 .proposal p{margin:0;font-size:14px;line-height:1.45;color:var(--ink)}
 .proposalActions{display:flex;gap:8px}.proposalActions>*{flex:1}
 .proposalDone{font-size:13px;color:var(--accent-dark)}
+.bringPlan{min-height:44px;border:0;background:transparent;color:#fff;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:3px}

@@ -6,6 +6,7 @@ import "./alias.mjs";
 const { asksForTimer, finishIntent, isLastExercise, isQuestion, isUndo, mentionsPain, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
 const { countedExercises, currentSessionExercise, fixDictation, isFirstSetOfDay, isOpenSession } = await import("../src/lib/adaptive.ts");
 const { parseWhen } = await import("../src/lib/booking-chat.ts");
+const { bookClass, cancelClass, classesOn, myClasses } = await import("../src/lib/classes.ts");
 const { memberAlert } = await import("../src/lib/member-alerts.ts");
 const { exerciseVideo } = await import("../src/lib/exercise-videos.ts");
 
@@ -72,4 +73,24 @@ test("distingue dolor de su negación", () => {
 test("una pregunta sobre el descanso no pone el reloj", () => {
   for (const text of ["poneme 2 minutos de descanso", "descanso 90 segundos", "¿me ponés 1 minuto de descanso?"]) assert.ok(asksForTimer(text), text);
   for (const text of ["¿estoy descansando poco si descanso 40 segundos en sentadilla?", "¿cuánto descanso entre series?"]) assert.ok(!asksForTimer(text), text);
+});
+
+test("reserva y cancela clases de muestra", () => {
+  const now = new Date("2026-12-30T19:40:00-03:00"), list = classesOn("Lourdes", today, now);
+  assert.deepEqual(list.map((c) => `${c.time} ${c.name}`), ["19:30 Musculacion Lourdes", "20:00 Funcional Lourdes", "20:00 Fit Boxing Lourdes", "20:15 Musculacion Lourdes"]);
+  assert.equal(classesOn("Lourdes", "2027-01-03", now).length, 0); // domingo
+  const [first, clash] = classesOn("Rioja", "2026-12-31", now).filter((c) => c.time === "20:00");
+  assert.equal(bookClass(first.id, now).booked, first.booked + 1);
+  assert.throws(() => bookClass(first.id, now), /Ya tenés/);
+  assert.throws(() => bookClass(clash.id, now), /A esa hora ya tenés/);
+  assert.throws(() => bookClass(classesOn("Rioja", "2027-02-10", now)[0].id, now), /30 días/);
+  assert.deepEqual(myClasses(now).map((c) => c.id), [first.id]);
+  cancelClass(first.id, now);
+  assert.equal(myClasses(now).length, 0);
+  assert.throws(() => cancelClass(first.id, now), /no se puede cancelar/);
+});
+
+test("ninguna clase supera su cupo", () => {
+  const now = new Date("2026-12-30T06:00:00-03:00");
+  for (const sede of ["Village", "Abasto", "Lourdes", "Rioja", "Black"]) for (const c of classesOn(sede, today, now)) assert.ok(c.booked >= 0 && c.booked <= c.capacity, c.id);
 });

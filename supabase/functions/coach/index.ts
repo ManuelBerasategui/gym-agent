@@ -120,7 +120,7 @@ Deno.serve(async (req) => {
     const dateOf = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
     const myGym = async () => {
       const m: any = must(await db.from("gym_members").select("gym_id,gym:gyms(name)").eq("user_id", user.id).limit(1).maybeSingle());
-      if (!m) throw new Error("No está unido a un gimnasio. Tiene que tocar “Unirme” en Inicio con el código de recepción.");
+      if (!m) throw new Error("Su cuenta todavía no tiene un gimnasio asignado. Lo asigna el gimnasio, no hay que pedirle nada.");
       return m;
     };
     const slotsOf = async (gym: string, date: string): Promise<any[]> => must(await db.rpc("gym_slots", { p_gym: gym, p_date: date })) as any[];
