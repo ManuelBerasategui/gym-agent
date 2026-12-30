@@ -35,10 +35,10 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
   - **Coach:** una sola conversación (`src/lib/chat-store.ts`), registro y cambio de ejercicio a la primera (`workout-parse.ts`, `workout-turn.ts`), rutina armada entrenando (`workout-close.ts`). La Edge Function `coach` recibe el contexto de la pantalla y suma corregir serie, último ejercicio, objetivo/descanso y turnos.
   - **Pantallas:** `TrainingScreen.tsx` reemplaza la vista de entrenamiento; descanso que arranca por cualquier vía; videos (`exercise-videos.ts`, YouTube de Renaissance Periodization, con reproductor oficial).
   - **Gimnasio:** turnos, foto, panel del equipo y mensajes (`gyms.ts`, `member-alerts.ts`, `GymCard.tsx`, `StaffScreen.tsx`).
-  - **Para que funcione en producción, en este orden (requiere OK de Manuel):**
-    1. Migraciones: `20261212190100` (corregida: fallaba en una base nueva; revisar si alguna vez se aplicó) y `20261230120000_gyms_and_reservations.sql`.
-    2. Desplegar las funciones `coach` y `push-worker`. Secretos: clave de la IA, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `PUSH_CRON_SECRET`; en Vercel `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Opcionales: `COACH_MODEL` y `COACH_REASONING` (`off` lo apaga).
+  - **Publicado el 30/12 con OK de Manuel (Supabase `tptoidcnnsttwofoxqtd`):** las 5 migraciones que faltaban y las funciones `coach` y `push-worker`. La app está solo como versión de prueba de la rama; `main` no se tocó, pero usa la misma base y el mismo coach.
+  - **Falta:**
+    1. Que Manuel corra `node scripts/activar-avisos.mjs` (genera y carga las claves de los avisos sin mostrarlas) y después volver a publicar la app.
+    2. Opcional: `COACH_MODEL` y `COACH_REASONING` (`off` lo apaga).
     3. Primer admin del gimnasio, desde el editor SQL: `insert into gym_members (gym_id, user_id, role) select g.id, u.id, 'admin' from gyms g, auth.users u where g.name = 'Training Center' and u.email = '<email>' on conflict (gym_id, user_id) do update set role = 'admin';`. El código para socios aparece en su panel.
-  - **Sin las migraciones la app sigue andando:** Inicio no muestra la tarjeta del gimnasio y el perfil no muestra la foto.
-  - **Pendiente:** probar con Supabase, IA y avisos reales. Integración con Socios Plus: hay `gym_members.external_id`, falta conocer su API.
+  - **Pendiente:** probar avisos y voz en un celular real. Supabase, IA y foto ya se probaron en la versión publicada. Integración con Socios Plus: hay `gym_members.external_id`, falta conocer su API.
   - **Pruebas:** `node --test tests/*.test.mjs`; las `*.integration.ts` se actualizaron al comportamiento nuevo.
