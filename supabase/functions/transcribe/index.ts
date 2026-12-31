@@ -39,23 +39,35 @@ Deno.serve(async (req: Request) => {
 Nombres de ejercicios que puede decir, para escribirlos bien: ${words}`;
 
     const configured = env("COACH_MODEL");
-    const models = [...new Set([env("TRANSCRIBE_MODEL"), configured.startsWith("gemini") ? configured : "", "gemini-3.5-flash-lite"].filter(Boolean))];
+    const models = [...new Set([env("TRANSCRIBE_MODEL"), configured.startsWith("gemini") ? configured : "", "gemini-3.5-flash-lite", "gemini-flash-latest"].filter(Boolean))];
     const body = JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType: "audio/wav", data: toBase64(bytes) } }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 1500, responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { text: { type: "STRING" } }, required: ["text"] } },
     });
-    let status = 0;
-    for (const model of models) {
+    let status = 0, limit = "";
+    const full = new Set<string>(); // sin cupo: insistir con el mismo modelo solo gasta más
+    // Gemini a veces responde "saturado" por un instante: se insiste antes de avisar.
+    const tries = [models[0], ...models.slice(1), models[0], models.at(-1)!].slice(0, 4), started = Date.now();
+    for (const [i, model] of tries.entries()) {
+      if (Date.now() - started > 22000) break;
+      if (full.has(model)) continue;
+      if (i) await new Promise((done) => setTimeout(done, 350 * i));
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: "POST", signal: AbortSignal.timeout(20000), headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body });
+        method: "POST", signal: AbortSignal.timeout(12000), headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body }).catch(() => null);
+      if (!r) { status = 504; continue; }
       status = r.status;
-      if (!r.ok) { console.error("transcribe", model, r.status, (await r.text()).slice(0, 300)); continue; }
+      if (!r.ok) {
+        const detail = await r.text();
+        if (r.status === 429) { full.add(model); limit = `${model} ${[...detail.matchAll(/"quota(?:Id|Value)": *"([^"]+)"/g)].map((x) => x[1]).join(" ")}`; }
+        console.error("transcribe", model, r.status, limit || detail.slice(0, 300));
+        continue;
+      }
       const data = await r.json();
       const raw = (data.candidates?.[0]?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? "").join("");
       try { return json({ text: String(JSON.parse(raw).text ?? "").replace(/\s+/g, " ").trim().slice(0, 2000) }); }
       catch { console.error("transcribe", model, "respuesta sin formato"); }
     }
-    return json({ error: status === 429 ? "busy" : "llm_failed" }, status === 429 ? 429 : 502);
+    return json({ error: status === 429 ? "busy" : "llm_failed", upstream: status, ...(limit ? { limit } : {}) }, status === 429 ? 429 : 502);
   } catch (e) {
     console.error("transcribe", e instanceof Error ? e.message : e);
     return json({ error: "failed" }, 500);
