@@ -15,15 +15,42 @@ export function pushSupported() {
 
 const isApple = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
+/** Abierta desde el ícono, no dentro del navegador. */
+export const isInstalled = () => typeof window !== "undefined"
+  && ((navigator as { standalone?: boolean }).standalone === true || window.matchMedia("(display-mode: standalone)").matches);
+
+/** Por qué no se pueden activar los avisos en un iPhone. */
+export function appleProblem(userAgent: string, installed: boolean): string {
+  const [, major, minor] = /OS (\d+)_(\d+)/.exec(userAgent) ?? [];
+  if (major && (Number(major) < 16 || (Number(major) === 16 && Number(minor) < 4)))
+    return `Tu iPhone tiene iOS ${major}.${minor} y los avisos necesitan 16.4 o más nuevo. Actualizalo en Ajustes > General.`;
+  if (installed) return "Abriste la app desde el ícono, pero el iPhone no habilita los avisos. Borrá el ícono, agregalo de nuevo desde Safari y probá otra vez.";
+  return "Ahora la app está abierta en el navegador, y ahí el iPhone no permite avisos. Abrila desde el ícono. Si el ícono también abre el navegador, borralo y agregalo de nuevo desde Safari con “Abrir como app web” prendido.";
+}
+
 /** Por qué no se pueden activar los avisos acá, en palabras simples. null = se puede. */
 export function pushProblem(): string | null {
-  if (!pushSupported()) return isApple()
-    ? "En iPhone los avisos funcionan solo con la app agregada a la pantalla de inicio. En Safari tocá Compartir, “Agregar a inicio”, abrila desde ese ícono y activá los avisos ahí."
+  if (!pushSupported()) return isApple() ? appleProblem(navigator.userAgent, isInstalled())
     : "Este navegador no permite avisos. Abrí la app desde Chrome.";
   if (Notification.permission === "denied") return isApple()
     ? "Los avisos están bloqueados. Activalos en Ajustes > Notificaciones > Gym Agent."
     : "Los avisos están bloqueados. Tocá el candado al lado de la dirección y permití las notificaciones.";
   return null;
+}
+
+/** Qué contarle al usuario según lo que respondió el envío de prueba. */
+export function testPushMessage(result: { devices: number; sent: number; failed: number[] }): string {
+  if (!result.devices) return "Este celular no quedó registrado. Apagá y prendé “Avisos en este celular”.";
+  if (result.sent) return "Enviado. Si no lo ves, revisá en Ajustes que Gym Agent tenga permitidas las notificaciones y que no esté activo No molestar.";
+  if (result.failed.every((status) => status === 404 || status === 410)) return "El registro de este celular venció. Apagá y prendé “Avisos en este celular”.";
+  return `El aviso no salió (error ${result.failed[0]}). Mandame una captura de esto.`;
+}
+
+/** Pide un aviso de verdad, por el mismo camino que el del descanso. */
+export async function sendTestPush(): Promise<string> {
+  const { data, error } = await supabase.functions.invoke("push-worker?test=1", { body: {} });
+  if (error) throw new Error("No pude pedir el aviso de prueba. Revisá la conexión y probá de nuevo.");
+  return testPushMessage(data as { devices: number; sent: number; failed: number[] });
 }
 
 /** El usuario los apagó a propósito: no se vuelven a activar solos. */

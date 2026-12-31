@@ -573,3 +573,4 @@ body:has(.phone-app) { background: #e8edf4; }
 @media (min-width:760px) {
   .training-coach-panel { width:min(560px,calc(100vw - 48px)); height:min(88dvh,820px); }
 }
+.notify-settings .switch { position:relative; display:flex; flex:0 0 38px; align-items:center; min-height:44px; }

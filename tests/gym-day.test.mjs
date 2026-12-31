@@ -83,3 +83,17 @@ test("no propone de más", () => {
 test("el aviso del celular usa las mismas reglas que la app", () => {
   assert.equal(readFileSync(new URL("../supabase/functions/_shared/progression.ts", import.meta.url), "utf8"), readFileSync(new URL("../src/lib/progression.ts", import.meta.url), "utf8"));
 });
+
+test("los avisos dicen la causa exacta", async () => {
+  const { appleProblem, testPushMessage } = await import("../src/lib/push.ts");
+  const ua = (v) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${v} like Mac OS X) AppleWebKit/605.1.15`;
+  assert.match(appleProblem(ua("18_6"), false), /en el navegador/);
+  assert.match(appleProblem(ua("18_6"), true), /desde el ícono, pero/);
+  assert.match(appleProblem(ua("16_3"), false), /iOS 16\.3/);
+  assert.match(appleProblem(ua("16_4"), false), /en el navegador/);
+  assert.match(appleProblem(ua("15_8"), true), /16\.4 o más nuevo/);
+  assert.match(testPushMessage({ devices: 0, sent: 0, failed: [] }), /no quedó registrado/);
+  assert.match(testPushMessage({ devices: 2, sent: 1, failed: [410] }), /^Enviado/);
+  assert.match(testPushMessage({ devices: 1, sent: 0, failed: [410] }), /venció/);
+  assert.match(testPushMessage({ devices: 1, sent: 0, failed: [403] }), /error 403/);
+});

@@ -5,9 +5,43 @@ import { progressionFor, type Progression, type WorkDay } from "../_shared/progr
 // Sigue trabajando después de responder: el descanso se avisa en el segundo justo, no en el próximo minuto.
 declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void } | undefined;
 const LOOP_MS = 56_000, POLL_MS = 3_000;
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+const TEST_DELAY_MS = 5_000;
+
+/** Aviso de prueba: lo pide el usuario desde su perfil y va solo a SUS celulares. Responde qué dijo Apple o Google. */
+async function testPush(req: Request) {
+  const publicKey = Deno.env.get("VAPID_PUBLIC_KEY"), privateKey = Deno.env.get("VAPID_PRIVATE_KEY");
+  if (!publicKey || !privateKey) return json({ error: "push_not_configured" }, 503);
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: { user } } = await db.auth.getUser((req.headers.get("authorization") ?? "").replace(/^Bearer /i, ""));
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const { data: subs, error } = await db.from("push_subscriptions").select("id,subscription").eq("user_id", user.id);
+  if (error) { console.error("test_push_query_failed", error); return json({ error: "query_failed" }, 500); }
+  webpush.setVapidDetails("mailto:soporte@gym-agent.app", publicKey, privateKey);
+  const work = (async () => {
+    // Unos segundos para que alcance a bloquear la pantalla.
+    await new Promise((resolve) => setTimeout(resolve, TEST_DELAY_MS));
+    let sent = 0; const failed: number[] = [];
+    for (const sub of subs ?? []) {
+      try { await webpush.sendNotification(sub.subscription, JSON.stringify({ title: "Los avisos funcionan", body: "Así te voy a avisar cuando termine el descanso.", url: "/", tag: "prueba" }), { TTL: 120, urgency: "high" }); sent++; }
+      catch (cause) {
+        const status = (cause as { statusCode?: number }).statusCode ?? 0;
+        failed.push(status);
+        console.error("test_push_failed", status, (cause as { body?: string }).body ?? "");
+        if (status === 404 || status === 410) await db.from("push_subscriptions").delete().eq("id", sub.id);
+      }
+    }
+    return { devices: subs?.length ?? 0, sent, failed };
+  })();
+  // Si bloquea el celular se corta la conexión, pero el aviso sale igual.
+  if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(work);
+  return json(await work);
+}
 
 Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (new URL(req.url).searchParams.has("test") && req.method === "POST") return testPush(req);
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const cronSecret = Deno.env.get("PUSH_CRON_SECRET");
   if (!cronSecret || req.headers.get("authorization") !== `Bearer ${cronSecret}`) return json({ error: "unauthorized" }, 401);

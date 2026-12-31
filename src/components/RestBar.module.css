@@ -6,3 +6,8 @@
 .alerts{display:flex;align-items:center;gap:12px;margin-top:8px;padding-top:8px;border-top:1px solid #0000000f}
 .alerts p{flex:1;margin:0;color:#315b46;font-size:14px;line-height:1.4}
 .alerts button{flex:none;min-height:44px;padding:0 14px;border:1px solid #bfe0cd;border-radius:22px;background:#fff;color:#176b45;font-size:14px;font-weight:700}
+
+.test { display:grid; gap:11px; margin-top:9px; padding:12px 14px; border-radius:18px; background:#e2f8ea; }
+.test p { margin:0; color:#33594a; font-size:13px; line-height:1.4; }
+.test button { width:100%; min-height:46px; padding:0 16px; border:1px solid #bfe3cf; border-radius:22px; background:#fff; color:#17643f; font-size:13px; font-weight:700; }
+.test + :global(.section-kicker) { margin-top:26px; }
