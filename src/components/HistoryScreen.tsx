@@ -7,6 +7,7 @@ import { dayMuscles, getHistoryOverview } from "@/lib/agent";
 import { getFoodDiary, getFoodHistory } from "@/lib/food";
 import type { HistoryOverview } from "@/types/gym";
 import ExerciseProgress from "./ExerciseProgress";
+import RouteHistory from "./RouteHistory";
 import css from "./Structure.module.css";
 
 const fmt = (n: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(n);
@@ -82,6 +83,8 @@ export default function HistoryScreen({ showFood }: { showFood: boolean }) {
           <span>{m.name}</span><i><b style={{ width: `${(m.sessions / maxMuscle) * 100}%` }} /></i><small>{m.sessions}</small>
         </div>)}
       </section>
+
+      <RouteHistory />
 
       <ExerciseProgress />
     </>}

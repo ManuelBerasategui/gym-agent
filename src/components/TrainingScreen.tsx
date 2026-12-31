@@ -7,6 +7,9 @@ import { exerciseVideo } from "@/lib/exercise-videos";
 import type { Feel, Session, SessionExercise } from "@/types/gym";
 import { CoachIcon } from "./AppShell";
 import ExerciseVideo from "./ExerciseVideo";
+import { routeKindOf } from "@/lib/route";
+import type { RouteKind } from "@/lib/route";
+import routeCss from "./Route.module.css";
 import css from "./TrainingScreen.module.css";
 
 const num = (value: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(value);
@@ -38,6 +41,8 @@ type Props = {
   onRest: (seconds: number, running: boolean) => void;
   onSkipRest: () => void;
   onEnableAlerts: () => void;
+  /** Correr y bici al aire libre se pueden medir con el mapa. */
+  onRide: (kind: RouteKind) => void;
 };
 
 export default function TrainingScreen(p: Props) {
@@ -64,6 +69,7 @@ export default function TrainingScreen(p: Props) {
   const noLoad = cardio || (active?.exercise.modality === "calisthenics" && !active.targetWeightKg);
   const [distance, setDistance] = useState<{ key: string; km: string }>({ key: "", km: "" });
   const km = distance.key === key ? distance.km : "";
+  const outdoor = routeKindOf(active?.exercise.name);
   const clip = active ? exerciseVideo(active.exercise.name) : null;
   const lastSet = session.exercises.flatMap((e) => e.sets).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const askFeel = p.showCoach && rest.started && Boolean(lastSet) && !lastSet?.feel;
@@ -87,6 +93,7 @@ export default function TrainingScreen(p: Props) {
       {askWarmup && !warming && <div className={css.warmup}><span>{WARMUP_QUESTION}</span><button disabled={p.busy} onClick={() => setWarmingId(active.id)}>Sí</button><button disabled={p.busy} onClick={() => p.onWarmup(active, null)}>No</button></div>}
       <div className={css.sets}><span>{warming ? <strong>Entrada en calor</strong> : cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && ` de ${active.targetSets}`}</>}</span>
         {warming ? <small>No cuenta como serie</small> : active.previous && <small>La última vez: {noLoad || timed ? effortLabel(active.exercise, active.previous) : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
+      {outdoor && <button className={routeCss.mapButton} disabled={p.busy} onClick={() => p.onRide(outdoor)}>Salir con mapa</button>}
       <div className={css.entry}>
         {!noLoad && <Stepper label={active.exercise.modality === "calisthenics" ? "LASTRE (KG)" : "KILOS"} value={entry.weight} mode="decimal" onChange={(weight) => change({ weight })}
           onStep={(dir) => { const w = parse(entry.weight) || 0; change({ weight: num(Math.max(0, w + dir * weightStep(dir < 0 ? w - 0.01 : w))) }); }} />}

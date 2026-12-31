@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import styles from "./FoodTracker.module.css";
+import { withGrams, withoutItem } from "@/lib/food";
+import FoodSources from "./FoodSources";
 
 import type { FoodDiaryEntry, FoodHistoryDay, FoodMealDraft, FoodNutrients } from "@/types/food";
 
@@ -26,6 +28,9 @@ function displayNumber(value: number) {
 function displayMacro(value: number) {
   return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 }).format(value);
 }
+
+/** Saltos cómodos para ajustar la porción. */
+const stepOf = (grams: number) => grams <= 40 ? 5 : grams <= 100 ? 10 : 25;
 
 function mealTime(value: string) {
   return new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -109,10 +114,20 @@ export default function FoodTracker({ entries, history = [], loading = false, sa
       {photo && <Image className={styles.preview} style={{ marginTop: 15 }} src={previewUrl} alt="Vista previa de la comida" width={640} height={480} unoptimized />}
       {draft ? <div className={styles.analysis}>
         <p className={styles.kicker}>NUESTRA ESTIMACIÓN</p>
-        <div className={styles.foodItems}>{draft.items.map((item) => <div className={styles.foodItem} key={item.id}><span><strong>{item.name}</strong><small>{item.portion}</small></span><span>{displayNumber(item.caloriesKcal)} kcal</span></div>)}</div>
+        <div className={styles.foodItems}>{draft.items.map((item) => <div className={styles.item} key={item.id}>
+          <div className={styles.itemTop}><strong>{item.name}</strong><b>{displayNumber(item.caloriesKcal)} kcal</b></div>
+          <small>{item.portion} · {displayMacro(item.proteinG)} g de proteína</small>
+          <small>{item.recipe ? `Suma de ingredientes: ${item.recipe.join(", ")} (USDA).` : `${item.near ? "Equivalente más parecido en la tabla del USDA" : "Tabla del USDA"}: ${item.source}.`}</small>
+          <div className={styles.grams}>
+            <button type="button" aria-label={`Menos ${item.name}`} disabled={saving} onClick={() => setDraft(withGrams(draft, item.id, (item.grams ?? 0) - stepOf(item.grams ?? 0)))}>−</button>
+            <label><input inputMode="numeric" aria-label={`Gramos de ${item.name}`} value={item.grams ?? ""} onFocus={(e) => e.target.select()} onChange={(e) => { const g = Number(e.target.value.replace(/\D/g, "")); if (g > 0) setDraft(withGrams(draft, item.id, g)); }} /> g</label>
+            <button type="button" aria-label={`Más ${item.name}`} disabled={saving} onClick={() => setDraft(withGrams(draft, item.id, (item.grams ?? 0) + stepOf(item.grams ?? 0)))}>+</button>
+            {draft.items.length > 1 && <button type="button" className={styles.drop} disabled={saving} onClick={() => setDraft(withoutItem(draft, item.id))}>Sacar</button>}
+          </div>
+        </div>)}</div>
         <div className={styles.draftMacros}><span>{displayNumber(draft.nutrients.caloriesKcal)} kcal</span><span>{displayMacro(draft.nutrients.proteinG)} g proteína</span><span>{displayMacro(draft.nutrients.carbohydratesG)} g carbos</span><span>{displayMacro(draft.nutrients.fatG)} g grasas</span></div>
         {Boolean(draft.unknown?.length) && <p className={styles.unknown}>No pude estimar: {draft.unknown?.join(", ")}. No está sumado.</p>}
-        <p className={styles.disclaimer}>Son valores aproximados. La porción y la preparación los cambian.</p>
+        <p className={styles.disclaimer}>Es una estimación. Lo que más la cambia es la porción: ajustá los gramos si comiste más o menos.</p>
         <button className={styles.cameraButton} onClick={() => void saveMeal()} disabled={saving}>{saving ? "Guardando…" : "Guardar comida"}</button>
         <button className={styles.removePhoto} onClick={() => setDraft(null)} disabled={saving}>Corregir</button>
       </div> : <form className={styles.photoActions} onSubmit={(event) => { event.preventDefault(); void analyzeMeal(); }}>
@@ -123,8 +138,10 @@ export default function FoodTracker({ entries, history = [], loading = false, sa
       </form>}
       <input ref={cameraInput} className={styles.hiddenInput} type="file" accept="image/*" capture="environment" aria-label="Sacar foto a la comida" onChange={(event) => choosePhoto(event.target.files?.[0])} />
       <input ref={galleryInput} className={styles.hiddenInput} type="file" accept="image/*" aria-label="Elegir foto de la galería" onChange={(event) => choosePhoto(event.target.files?.[0])} />
-      <p className={styles.photoHint}>Revisás la estimación antes de guardarla.</p>
+      <p className={styles.photoHint}>Revisás la estimación antes de guardarla. La foto queda de recuerdo: no se usa para calcular.</p>
     </section>
+
+    <FoodSources />
 
     <section className={styles.diary}>
       <div className={styles.diaryTitle}><div><p className={styles.kicker}>LO QUE COMISTE</p><h2>Hoy</h2></div><span>{entries.length} {entries.length === 1 ? "comida" : "comidas"}</span></div>

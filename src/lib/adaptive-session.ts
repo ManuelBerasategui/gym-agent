@@ -2,7 +2,7 @@ import { sessionDay } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadPrevious, loadSession } from "@/lib/gym";
 import { isOpenSession, matchCatalog, replacementFor } from "@/lib/adaptive";
-import type { Exercise, RoutineItem, Session, SessionExercise, TemplateKey } from "@/types/gym";
+import type { CardioPoint, Exercise, RoutineItem, Session, SessionExercise, TemplateKey } from "@/types/gym";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let catalogCache: { at: number; items: Exercise[] } | null = null;
@@ -73,7 +73,9 @@ export async function activateExercise(session: Session, incoming: Exercise, pre
     target_weight_kg: noLoad ? 0 : last?.weightKg ?? target?.weightKg ?? incoming.defaultWeightKg,
   };
   const protectedIds = new Set((logged.data ?? []).map((r: any) => r.session_exercise_id as string));
-  const replace = open ? null : replacementFor(incoming, session.exercises, protectedIds);
+  // Salir a correr no reemplaza la sentadilla: un cardio solo ocupa el lugar de otro cardio.
+  const candidates = incoming.modality === "cardio" ? session.exercises.filter((e) => e.exercise.modality === "cardio") : session.exercises;
+  const replace = open ? null : replacementFor(incoming, candidates, protectedIds);
   let id = replace?.id;
   if (replace) {
     // Solo se reemplaza una fila sin series. La rutina guardada queda intacta.
@@ -103,14 +105,14 @@ export async function resolvePerformed(text: string, session: Session | null, pr
   return activateExercise(session ?? await createOpenSession("Entrenamiento libre"), incoming, preferred);
 }
 
-export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean; warmup?: boolean; durationSeconds?: number; distanceKm?: number } = {}): Promise<Session> {
+export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean; warmup?: boolean; durationSeconds?: number; distanceKm?: number; route?: CardioPoint[] } = {}): Promise<Session> {
   const uid = await ensureAuth();
   const base = exercise.sets.length;
   const { error } = await supabase.from("sets").insert(Array.from({ length: sets }, (_, i) => ({
     user_id: uid, session_exercise_id: exercise.id, set_number: base + i + 1, reps: options.repsPerSet?.[i] ?? reps,
     is_estimated: options.estimated ?? false, is_warmup: options.warmup ?? false,
     weight_kg: exercise.exercise.modality === "cardio" ? 0 : weightKg,
-    ...(options.durationSeconds ? { duration_seconds: options.durationSeconds } : {}), ...(options.distanceKm ? { distance_km: options.distanceKm } : {}),
+    ...(options.durationSeconds ? { duration_seconds: options.durationSeconds } : {}), ...(options.distanceKm ? { distance_km: options.distanceKm } : {}), ...(options.route?.length ? { route: options.route } : {}),
   })));
   if (error) throw new Error(error.message);
   const { error: updateError } = await supabase.from("session_exercises").update({

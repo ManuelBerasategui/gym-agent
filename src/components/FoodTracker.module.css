@@ -95,3 +95,16 @@
 .empty { padding:30px 18px; border-color:#dce8e1; border-radius:18px; }.empty>span { color:#25aa68; }.empty strong { color:#25343e; font-size:13px; }.empty p { font-size:11px; }.error { border-color:#f0cfc3; border-radius:13px; background:#fff4ef; color:#a34427; }
 .mealInput { height:52px; border-color:#e1e8ec; border-radius:14px; background:#f8fafb; color:#1c2630; }.unknown { color:#b35634; }
 .historyDay { padding:16px; }.historyDay>div { font-size:14px; }.historyDay b { color:#168f59; }.historyDay p { color:#53616d; font-size:13px; }.historyDay small { color:#84919b; font-size:11px; }
+.item{display:grid;gap:4px;padding:14px 0;border-bottom:1px solid var(--line)}
+.itemTop{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:15px}
+.itemTop b{white-space:nowrap}
+.item small{color:#64717c;font-size:12px;line-height:1.4}
+.grams{display:flex;align-items:center;gap:8px;margin-top:6px}
+.grams button{min-width:44px;height:44px;border:0;border-radius:14px;background:#e3f3ea;color:#176b45;font-size:20px;font-weight:700}
+.grams label{display:flex;align-items:center;gap:4px;font-size:15px}
+.grams input{width:64px;height:44px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:16px;text-align:center}
+.grams .drop{margin-left:auto;padding:0 12px;background:transparent;color:#64717c;font-size:13px;font-weight:600}
+.sources{margin-top:14px;padding:4px 16px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.sources summary{display:flex;align-items:center;min-height:48px;font-size:14px;font-weight:700;cursor:pointer}
+.sources p{margin:0 0 12px;color:#4d5a64;font-size:13px;line-height:1.5}
+.sources a{color:#176b45;font-weight:700}

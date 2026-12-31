@@ -280,7 +280,7 @@ export type AgentBoot = {
 
 // ---------- Chat con el agente ----------
 export type ChatMessage = { role: "user" | "agent"; text: string };
-export type CardioPoint = { latitude: number; longitude: number; timestamp: number };
+export type CardioPoint = { latitude: number; longitude: number; timestamp: number; /** Empieza un tramo nuevo después de una pausa. */ cut?: boolean };
 export type BikeDraft = {
   mode: "done" | "start";
   variant?: "outdoor" | "fixed";

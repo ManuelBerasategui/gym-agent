@@ -11,6 +11,8 @@ import css from "./CoachChat.module.css";
 import { clearConversation, loadConversation, saveConversation } from "@/lib/chat-store";
 import { asksForTimer } from "@/lib/workout-parse";
 import CardioTracker from "./CardioTracker";
+import { routeKindOf } from "@/lib/route";
+import type { RouteKind } from "@/lib/route";
 import type { CardioPoint } from "@/types/gym";
 
 type Props = {
@@ -18,6 +20,7 @@ type Props = {
   session: Session | null;
   onSession: (session: Session | null) => void; // refrescar la app cuando el coach cambia algo
   onStartTraining?: () => void;
+  onRide?: (kind: RouteKind) => void;
   onViewRoutine?: () => void;
   onFinished?: (reply: string) => void;
   onRestTimer?: (seconds: number) => void;
@@ -27,7 +30,7 @@ type Props = {
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onStartTraining, onViewRoutine, onFinished, onRestTimer, initialMessage, onInitialMessageConsumed, onClose }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onRide, onViewRoutine, onFinished, onRestTimer, initialMessage, onInitialMessageConsumed, onClose }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
@@ -115,7 +118,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
 
   async function send(raw: string, trackedRoute?: CardioPoint[]) {
     const value = raw.trim();
-    if (!value || !chatReady) return;
+    if (!value || !chatReady) return false;
     if (value.toLowerCase() === "/reset") {
       turnVersion.current += 1;
       voice.cancel();
@@ -126,9 +129,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       setResetNotice(true);
       initialPrompted.current = false;
       persistConversation([], EMPTY_CHAT);
-      return;
+      return true;
     }
-    if (busy) return;
+    if (busy) return false;
     const version = ++turnVersion.current;
     setResetNotice(false);
     const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -141,7 +144,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
       if (duration >= 5 && duration <= 3600) {
         onRestTimer(duration);
         const next = [...messages, { role: "user" as const, text: value }, { role: "agent" as const, text: `Dale, puse ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")} de descanso.` }];
-        setMessages(next); setText(""); persistConversation(next, state); return;
+        setMessages(next); setText(""); persistConversation(next, state); return true;
       }
     }
     const next: ChatMessage[] = [...messages, { role: "user", text: value }];
@@ -150,17 +153,19 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     persistConversation(next, state);
     try {
       const r = await sendToCoach(next, state, { session, brief, currentExerciseId: current?.id, trackedRoute });
-      if (version !== turnVersion.current) return;
+      if (version !== turnVersion.current) return true;
       setState(r.state); onSession(r.finished ? null : r.session);
       const completed = [...next, { role: "agent" as const, text: r.reply }];
       setMessages(completed);
       persistConversation(completed, r.state);
       if (r.finished) { clearConversation(); onFinished?.(r.reply); }
+      return true;
     } catch {
-      if (version !== turnVersion.current) return;
+      if (version !== turnVersion.current) return false;
       const failed = [...next, { role: "agent" as const, text: "No pude conectarme. Revisá tu conexión y probá de nuevo." }];
       setMessages(failed);
       persistConversation(failed, state);
+      return false;
     } finally { if (version === turnVersion.current) setBusy(false); }
   }
 
@@ -259,9 +264,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Cerrar igual")}>Cerrar igual</button>
         </div>}
         {state.asking === "cardio_tracking" && state.bikeDraft && <CardioTracker draft={state.bikeDraft} busy={busy}
-          onFinish={(seconds, km, route) => {
+          onFinish={async (seconds, km, route) => {
             const duration = Math.floor(seconds / 3600) + " horas " + Math.floor(seconds % 3600 / 60) + " minutos " + seconds % 60 + " segundos";
-            void send("Terminé bicicleta " + (state.bikeDraft?.variant === "outdoor" ? "libre" : "fija") + ", " + duration +
+            return send("Terminé bicicleta " + (state.bikeDraft?.variant === "outdoor" ? "libre" : "fija") + ", " + duration +
               (km ? ", " + km + " km" : ""), route);
           }} />}
         {state.asking === "setup_start" && <div className={css.chips}>
@@ -286,6 +291,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         </div>}
         {sendingVoice && <VoiceBubble state={voice.state} onRetry={voice.retry} onDiscard={voice.discard} />}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
+        {onRide && !state.asking && !busy && current && !current.sets.length && routeKindOf(current.exercise.name) && <button className={css.viewRoutine} onClick={() => onRide(routeKindOf(current.exercise.name)!)}><span>Salir con mapa</span><b aria-hidden="true">→</b></button>}
         {!onClose && session && onStartTraining && <button className={css.viewRoutine} onClick={onStartTraining}><span>Ir al entrenamiento</span><b aria-hidden="true">→</b></button>}
       </div>
       {session && !state.asking && <div className={css.chips}>

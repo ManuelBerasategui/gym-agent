@@ -1,0 +1,1619 @@
+{
+"2705385": {
+"d": "Milk, whole",
+"code": 11111000,
+"per100": [
+61,
+3.27,
+4.63,
+3.2
+],
+"via": "api"
+},
+"2705418": {
+"d": "Yogurt, whole milk, plain",
+"code": 11411100,
+"per100": [
+78,
+3.82,
+5.57,
+4.48
+],
+"via": "api"
+},
+"2705422": {
+"d": "Yogurt, Greek, whole milk, plain",
+"code": 11411400,
+"per100": [
+94,
+8.78,
+4.75,
+4.39
+],
+"via": "api"
+},
+"2705426": {
+"d": "Yogurt, whole milk, fruit",
+"code": 11431000,
+"per100": [
+106,
+3.34,
+14.43,
+3.86
+],
+"via": "api"
+},
+"2705467": {
+"d": "Chocolate milk, whole",
+"code": 11511100,
+"per100": [
+83,
+3.17,
+10.34,
+3.39
+],
+"via": "api"
+},
+"2705597": {
+"d": "Cream, heavy",
+"code": 12130100,
+"per100": [
+343,
+2.02,
+3.8,
+35.56
+],
+"via": "api"
+},
+"2705629": {
+"d": "Ice cream, NFS",
+"code": 13110000,
+"per100": [
+221,
+3.57,
+26.36,
+11.3
+],
+"via": "api"
+},
+"2705682": {
+"d": "Custard",
+"code": 13210300,
+"per100": [
+97,
+5.08,
+10.97,
+3.64
+],
+"via": "api"
+},
+"2705699": {
+"d": "Dulce de leche",
+"code": 13252200,
+"per100": [
+315,
+6.84,
+55.35,
+7.35
+],
+"via": "api"
+},
+"2705704": {
+"d": "Cheese, NFS",
+"code": 14010000,
+"per100": [
+381,
+20.7,
+4.33,
+31.26
+],
+"via": "api"
+},
+"2705722": {
+"d": "Cheese, Mozzarella, NFS",
+"code": 14107010,
+"per100": [
+296,
+23.7,
+4.44,
+20.4
+],
+"via": "api"
+},
+"2705750": {
+"d": "Cheese, Ricotta",
+"code": 14201500,
+"per100": [
+148,
+9.6,
+6,
+9.46
+],
+"via": "api"
+},
+"2705762": {
+"d": "Cream cheese, light",
+"code": 14303010,
+"per100": [
+264,
+9.09,
+5.59,
+22.66
+],
+"via": "api"
+},
+"2705827": {
+"d": "Beef, steak, flank",
+"code": 21101160,
+"per100": [
+243,
+29.13,
+0,
+14.09
+],
+"via": "api"
+},
+"2705829": {
+"d": "Beef, steak, ribeye, lean and fat eaten",
+"code": 21101180,
+"per100": [
+289,
+23.5,
+0,
+21.64
+],
+"via": "api"
+},
+"2705831": {
+"d": "Beef, steak, round",
+"code": 21102140,
+"per100": [
+166,
+29.72,
+0,
+4.25
+],
+"via": "api"
+},
+"2705832": {
+"d": "Beef, steak, sirloin, NS as to fat eaten",
+"code": 21102150,
+"per100": [
+239,
+27.14,
+0,
+13.98
+],
+"via": "api"
+},
+"2705836": {
+"d": "Beef, steak, strip, lean and fat eaten",
+"code": 21102190,
+"per100": [
+262,
+26.23,
+0,
+16.65
+],
+"via": "api"
+},
+"2705841": {
+"d": "Beef, steak, tenderloin",
+"code": 21103180,
+"per100": [
+196,
+30.46,
+0,
+8.25
+],
+"via": "api"
+},
+"2705842": {
+"d": "Beef, steak, country fried",
+"code": 21104110,
+"per100": [
+306,
+19.9,
+7.94,
+21.05
+],
+"via": "api"
+},
+"2705867": {
+"d": "Pork, chop, lean and fat eaten",
+"code": 22101010,
+"per100": [
+195,
+26.97,
+0.01,
+9.17
+],
+"via": "api"
+},
+"2705874": {
+"d": "Pork, steak, lean and fat eaten",
+"code": 22201110,
+"per100": [
+264,
+25.15,
+0.01,
+17.36
+],
+"via": "api"
+},
+"2705889": {
+"d": "Pork bacon, smoked or cured, cooked",
+"code": 22601000,
+"per100": [
+468,
+33.92,
+1.7,
+35.09
+],
+"via": "api"
+},
+"2705905": {
+"d": "Lamb, NS as to cut",
+"code": 23000100,
+"per100": [
+292,
+24.32,
+0,
+20.77
+],
+"via": "api"
+},
+"2705972": {
+"d": "Chicken breast, sauteed, skin not eaten",
+"code": 24124201,
+"per100": [
+176,
+29.62,
+0,
+5.45
+],
+"via": "api"
+},
+"2705975": {
+"d": "Chicken breast, fried, coated, prepared skinless, coating eaten, from raw",
+"code": 24127202,
+"per100": [
+219,
+24.56,
+6.01,
+9.99
+],
+"via": "api"
+},
+"2705984": {
+"d": "Chicken leg, drumstick and thigh, baked or broiled, skin eaten",
+"code": 24132230,
+"per100": [
+214,
+23.16,
+0,
+12.81
+],
+"via": "api"
+},
+"2706057": {
+"d": "Chicken wing, baked, broiled, or roasted, from raw",
+"code": 24162130,
+"per100": [
+252,
+23.6,
+0,
+16.74
+],
+"via": "api"
+},
+"2706092": {
+"d": "Chicken nuggets, NFS",
+"code": 24198729,
+"per100": [
+307,
+15.92,
+14.93,
+20.36
+],
+"via": "api"
+},
+"2706153": {
+"d": "Liver, beef",
+"code": 25110140,
+"per100": [
+174,
+26.31,
+5.12,
+4.64
+],
+"via": "api"
+},
+"2706166": {
+"d": "Hot dog, NFS",
+"code": 25210110,
+"per100": [
+310,
+11.7,
+2.89,
+28
+],
+"via": "api"
+},
+"2706179": {
+"d": "Chorizo",
+"code": 25220710,
+"per100": [
+341,
+19.3,
+2.63,
+28.1
+],
+"via": "api"
+},
+"2706195": {
+"d": "Salami, NFS",
+"code": 25221500,
+"per100": [
+378,
+21.07,
+0.72,
+31.65
+],
+"via": "api"
+},
+"2706248": {
+"d": "Fish, flounder, NFS",
+"code": 26115110,
+"per100": [
+128,
+15.42,
+0.01,
+6.93
+],
+"via": "api"
+},
+"2706286": {
+"d": "Fish, salmon, baked or broiled",
+"code": 26137120,
+"per100": [
+274,
+25.4,
+0.01,
+18.4
+],
+"via": "api"
+},
+"2706311": {
+"d": "Fish, tuna, canned",
+"code": 26155110,
+"per100": [
+85,
+19,
+0.08,
+0.94
+],
+"via": "api"
+},
+"2706312": {
+"d": "Fish, whiting, NFS",
+"code": 26157110,
+"per100": [
+233,
+15.84,
+11.72,
+13.17
+],
+"via": "api"
+},
+"2706537": {
+"d": "Chicken or turkey and rice, no sauce",
+"code": 27243000,
+"per100": [
+149,
+6.46,
+16.97,
+5.84
+],
+"via": "api"
+},
+"2706723": {
+"d": "Paella, NFS",
+"code": 27360090,
+"per100": [
+169,
+9.53,
+15.77,
+7.17
+],
+"via": "api"
+},
+"2706818": {
+"d": "Chicken or turkey caesar garden salad, chicken and/or turkey, lettuce, tomato, cheese, no dressing",
+"code": 27446360,
+"per100": [
+63,
+8.52,
+2.99,
+1.94
+],
+"via": "api"
+},
+"2706888": {
+"d": "Cheeseburger, NFS",
+"code": 27510155,
+"per100": [
+296,
+17.87,
+18.71,
+16.15
+],
+"via": "api"
+},
+"2706920": {
+"d": "Hamburger, NFS",
+"code": 27510521,
+"per100": [
+288,
+17.51,
+20.68,
+14.38
+],
+"via": "api"
+},
+"2706965": {
+"d": "Ham sandwich on white, with cheese",
+"code": 27520220,
+"per100": [
+213,
+14.08,
+22.43,
+7.46
+],
+"via": "api"
+},
+"2707056": {
+"d": "Hot dog sandwich, NFS, on white bun",
+"code": 27564000,
+"per100": [
+296,
+10.85,
+23.73,
+17.37
+],
+"via": "api"
+},
+"2707154": {
+"d": "Egg, whole, boiled or poached",
+"code": 31103010,
+"per100": [
+143,
+12.4,
+0.96,
+9.96
+],
+"via": "api"
+},
+"2707158": {
+"d": "Egg, whole, fried with oil",
+"code": 31105030,
+"per100": [
+192,
+11.56,
+0.9,
+15.81
+],
+"via": "api"
+},
+"2707201": {
+"d": "Egg omelet or scrambled egg, made with butter",
+"code": 32130020,
+"per100": [
+182,
+11.61,
+0.9,
+14.64
+],
+"via": "api"
+},
+"2707289": {
+"d": "Egg white omelet, scrambled, or fried, no added fat",
+"code": 32400080,
+"per100": [
+52,
+10.67,
+2.35,
+0
+],
+"via": "api"
+},
+"2707353": {
+"d": "White beans, NFS",
+"code": 41101090,
+"per100": [
+188,
+9.04,
+23.32,
+6.83
+],
+"via": "api"
+},
+"2707402": {
+"d": "Hummus, plain",
+"code": 41205070,
+"per100": [
+243,
+7.35,
+14.9,
+17.1
+],
+"via": "api"
+},
+"2707416": {
+"d": "Chickpeas, from dried, no added fat",
+"code": 41302020,
+"per100": [
+163,
+8.81,
+27.26,
+2.58
+],
+"via": "api"
+},
+"2707425": {
+"d": "Lentils, from dried, no added fat",
+"code": 41305000,
+"per100": [
+115,
+8.97,
+20.01,
+0.38
+],
+"via": "api"
+},
+"2707485": {
+"d": "Almonds, NFS",
+"code": 42100100,
+"per100": [
+598,
+20.96,
+21.01,
+52.54
+],
+"via": "api"
+},
+"2707508": {
+"d": "Mixed nuts, with peanuts, unsalted",
+"code": 42110120,
+"per100": [
+615,
+19.75,
+21.07,
+54.25
+],
+"via": "api"
+},
+"2707512": {
+"d": "Peanuts, NFS",
+"code": 42111000,
+"per100": [
+587,
+24.35,
+21.26,
+49.66
+],
+"via": "api"
+},
+"2707531": {
+"d": "Walnuts, excluding honey roasted",
+"code": 42116000,
+"per100": [
+730,
+14.56,
+10.91,
+69.74
+],
+"via": "api"
+},
+"2707537": {
+"d": "Peanut butter",
+"code": 42202000,
+"per100": [
+598,
+22.21,
+22.31,
+51.36
+],
+"via": "api"
+},
+"2707599": {
+"d": "Bread, white, toasted",
+"code": 51101010,
+"per100": [
+293,
+10.36,
+54.07,
+3.94
+],
+"via": "api"
+},
+"2707678": {
+"d": "Croissant",
+"code": 51166000,
+"per100": [
+406,
+8.2,
+45.8,
+21
+],
+"via": "api"
+},
+"2707709": {
+"d": "Bread, whole wheat",
+"code": 51300110,
+"per100": [
+254,
+12.3,
+43.1,
+3.55
+],
+"via": "api"
+},
+"2707853": {
+"d": "Cake or cupcake, NFS",
+"code": 53100100,
+"per100": [
+352,
+2.84,
+53.6,
+14.77
+],
+"via": "api"
+},
+"2707970": {
+"d": "Cookie, butter or sugar",
+"code": 53241500,
+"per100": [
+464,
+5.35,
+67.34,
+19.55
+],
+"via": "api"
+},
+"2708063": {
+"d": "Doughnut, cake type, plain",
+"code": 53520100,
+"per100": [
+434,
+5.31,
+47.06,
+24.93
+],
+"via": "api"
+},
+"2708101": {
+"d": "Cereal or Granola bar, NFS",
+"code": 53712100,
+"per100": [
+471,
+10.1,
+64.4,
+19.8
+],
+"via": "api"
+},
+"2708162": {
+"d": "Rice cake",
+"code": 54318500,
+"per100": [
+392,
+7.1,
+81.1,
+4.3
+],
+"via": "api"
+},
+"2708304": {
+"d": "Pancakes, plain",
+"code": 55101000,
+"per100": [
+282,
+7.41,
+35.32,
+12.07
+],
+"via": "api"
+},
+"2708358": {
+"d": "Pasta, whole grain, cooked",
+"code": 56132990,
+"per100": [
+148,
+5.95,
+29.89,
+1.7
+],
+"via": "api"
+},
+"2708374": {
+"d": "Cornmeal mush, no added fat",
+"code": 56201516,
+"per100": [
+58,
+1.12,
+12.47,
+0.28
+],
+"via": "api"
+},
+"2708400": {
+"d": "Quinoa, no added fat",
+"code": 56204005,
+"per100": [
+120,
+4.38,
+21.21,
+1.91
+],
+"via": "api"
+},
+"2708408": {
+"d": "Rice, white, cooked, no added fat",
+"code": 56205008,
+"per100": [
+129,
+2.67,
+27.99,
+0.28
+],
+"via": "api"
+},
+"2708414": {
+"d": "Rice, brown, cooked, no added fat",
+"code": 56205018,
+"per100": [
+123,
+2.43,
+25.76,
+1.11
+],
+"via": "api"
+},
+"2708453": {
+"d": "Cereal, corn flakes, plain",
+"code": 57134000,
+"per100": [
+365,
+6.4,
+79.52,
+1.6
+],
+"via": "api"
+},
+"2708461": {
+"d": "Cereal, granola",
+"code": 57227000,
+"per100": [
+420,
+9.82,
+67.35,
+13.01
+],
+"via": "api"
+},
+"2708489": {
+"d": "Oats, raw",
+"code": 57602100,
+"per100": [
+379,
+13.15,
+67.7,
+6.52
+],
+"via": "api"
+},
+"2708710": {
+"d": "Empanada, no meat",
+"code": 58116115,
+"per100": [
+265,
+5.75,
+31.5,
+13.16
+],
+"via": "api"
+},
+"2708711": {
+"d": "Empanada, beef",
+"code": 58116117,
+"per100": [
+333,
+12.09,
+27.45,
+19.2
+],
+"via": "api"
+},
+"2708713": {
+"d": "Empanada, chicken",
+"code": 58116125,
+"per100": [
+309,
+12.57,
+27.45,
+16.46
+],
+"via": "api"
+},
+"2708722": {
+"d": "Gnocchi, potato",
+"code": 58122220,
+"per100": [
+135,
+2.44,
+17.2,
+6.33
+],
+"via": "api"
+},
+"2708731": {
+"d": "Quiche with meat, poultry or fish",
+"code": 58125110,
+"per100": [
+387,
+15.5,
+12.12,
+30.63
+],
+"via": "api"
+},
+"2708732": {
+"d": "Spinach quiche, meatless",
+"code": 58125120,
+"per100": [
+299,
+10.29,
+11.68,
+23.51
+],
+"via": "api"
+},
+"2708753": {
+"d": "Lasagna with meat, home recipe",
+"code": 58130015,
+"per100": [
+206,
+13.63,
+13.1,
+10.92
+],
+"via": "api"
+},
+"2708771": {
+"d": "Ravioli, cheese-filled, with cream sauce",
+"code": 58131535,
+"per100": [
+160,
+6.06,
+16.21,
+7.91
+],
+"via": "api"
+},
+"2708828": {
+"d": "Pasta with sauce, NFS",
+"code": 58146210,
+"per100": [
+125,
+5.86,
+19.15,
+2.58
+],
+"via": "api"
+},
+"2708855": {
+"d": "Pasta with cream sauce, restaurant",
+"code": 58146381,
+"per100": [
+204,
+3.72,
+15.56,
+13.95
+],
+"via": "api"
+},
+"2708959": {
+"d": "Sushi, NFS",
+"code": 58151100,
+"per100": [
+94,
+2.92,
+18.39,
+0.67
+],
+"via": "api"
+},
+"2709171": {
+"d": "Orange, raw",
+"code": 61119010,
+"per100": [
+50,
+0.92,
+11.78,
+0.14
+],
+"via": "api"
+},
+"2709175": {
+"d": "Tangerine, raw",
+"code": 61125010,
+"per100": [
+53,
+0.81,
+13.34,
+0.31
+],
+"via": "api"
+},
+"2709186": {
+"d": "Orange juice, 100%, NFS",
+"code": 61210000,
+"per100": [
+47,
+0.77,
+10.17,
+0.34
+],
+"via": "api"
+},
+"2709213": {
+"d": "Fruit, NFS",
+"code": 63100100,
+"per100": [
+68,
+0.68,
+16.24,
+0.21
+],
+"via": "api"
+},
+"2709215": {
+"d": "Apple, raw",
+"code": 63101000,
+"per100": [
+61,
+0.17,
+14.8,
+0.15
+],
+"via": "api"
+},
+"2709223": {
+"d": "Avocado, raw",
+"code": 63105010,
+"per100": [
+160,
+2,
+8.53,
+14.66
+],
+"via": "api"
+},
+"2709224": {
+"d": "Banana, raw",
+"code": 63107010,
+"per100": [
+97,
+0.74,
+22.71,
+0.28
+],
+"via": "api"
+},
+"2709226": {
+"d": "Cantaloupe, raw",
+"code": 63109010,
+"per100": [
+38,
+0.82,
+8.16,
+0.18
+],
+"via": "api"
+},
+"2709237": {
+"d": "Grapes, raw",
+"code": 63123000,
+"per100": [
+83,
+0.9,
+19.4,
+0.2
+],
+"via": "api"
+},
+"2709239": {
+"d": "Kiwi fruit, raw",
+"code": 63126500,
+"per100": [
+64,
+1.06,
+14,
+0.44
+],
+"via": "api"
+},
+"2709249": {
+"d": "Peach, raw",
+"code": 63135010,
+"per100": [
+46,
+0.91,
+10.1,
+0.27
+],
+"via": "api"
+},
+"2709254": {
+"d": "Pear, raw",
+"code": 63137010,
+"per100": [
+59,
+0.37,
+15.18,
+0.15
+],
+"via": "api"
+},
+"2709260": {
+"d": "Pineapple, raw",
+"code": 63141010,
+"per100": [
+60,
+0.46,
+14.09,
+0.21
+],
+"via": "api"
+},
+"2709270": {
+"d": "Watermelon, raw",
+"code": 63149010,
+"per100": [
+30,
+0.61,
+7.55,
+0.15
+],
+"via": "api"
+},
+"2709275": {
+"d": "Blueberries, raw",
+"code": 63203010,
+"per100": [
+64,
+0.7,
+14.57,
+0.31
+],
+"via": "api"
+},
+"2709283": {
+"d": "Strawberries, raw",
+"code": 63223020,
+"per100": [
+36,
+0.64,
+7.96,
+0.22
+],
+"via": "api"
+},
+"2709388": {
+"d": "Potato, boiled, from fresh, peel not eaten, no added fat",
+"code": 71103010,
+"per100": [
+93,
+1.95,
+21.46,
+0.1
+],
+"via": "api"
+},
+"2709422": {
+"d": "Potato chips, plain",
+"code": 71200100,
+"per100": [
+532,
+6.39,
+53.83,
+33.98
+],
+"via": "api"
+},
+"2709461": {
+"d": "Potato, french fries, fast food",
+"code": 71401030,
+"per100": [
+312,
+3.43,
+41.44,
+14.73
+],
+"via": "api"
+},
+"2709474": {
+"d": "Potato, home fries, from fresh",
+"code": 71403040,
+"per100": [
+185,
+1.96,
+18.76,
+11.52
+],
+"via": "api"
+},
+"2709496": {
+"d": "Potato, mashed, from fresh, made with milk",
+"code": 71501010,
+"per100": [
+114,
+2.15,
+17.6,
+4.07
+],
+"via": "api"
+},
+"2709543": {
+"d": "Potato salad, made with mayonnaise",
+"code": 71603010,
+"per100": [
+168,
+1.51,
+15.81,
+11.14
+],
+"via": "api"
+},
+"2709615": {
+"d": "Spinach, fresh, cooked, no added fat",
+"code": 72125211,
+"per100": [
+33,
+3.41,
+3.1,
+0.7
+],
+"via": "api"
+},
+"2709643": {
+"d": "Broccoli, raw",
+"code": 72201100,
+"per100": [
+39,
+2.57,
+6.27,
+0.34
+],
+"via": "api"
+},
+"2709660": {
+"d": "Carrots, raw",
+"code": 73101010,
+"per100": [
+44,
+0.87,
+9.68,
+0.24
+],
+"via": "api"
+},
+"2709694": {
+"d": "Winter squash, cooked, no added fat",
+"code": 73303010,
+"per100": [
+37,
+0.89,
+8.82,
+0.35
+],
+"via": "api"
+},
+"2709699": {
+"d": "Sweet potato, baked, no added fat",
+"code": 73403010,
+"per100": [
+82,
+1.64,
+17.98,
+0.39
+],
+"via": "api"
+},
+"2709719": {
+"d": "Tomatoes, raw",
+"code": 74101000,
+"per100": [
+20,
+0.82,
+4.04,
+0.31
+],
+"via": "api"
+},
+"2709789": {
+"d": "Lettuce, raw",
+"code": 75113000,
+"per100": [
+20,
+0.92,
+3.69,
+0.1
+],
+"via": "api"
+},
+"2709795": {
+"d": "Onions, raw",
+"code": 75117020,
+"per100": [
+38,
+0.86,
+8.46,
+0.08
+],
+"via": "api"
+},
+"2709801": {
+"d": "Peppers, sweet, red, raw",
+"code": 75122200,
+"per100": [
+31,
+0.9,
+6.65,
+0.13
+],
+"via": "api"
+},
+"2709822": {
+"d": "Lettuce, salad with assorted vegetables including tomatoes and/or carrots, no dressing",
+"code": 75143000,
+"per100": [
+24,
+1.07,
+4.58,
+0.2
+],
+"via": "api"
+},
+"2709910": {
+"d": "Corn, fresh, cooked, no added fat",
+"code": 75216111,
+"per100": [
+86,
+3.26,
+18.64,
+1.35
+],
+"via": "api"
+},
+"2709929": {
+"d": "Eggplant, cooked, no added fat",
+"code": 75217010,
+"per100": [
+27,
+1.05,
+6.3,
+0.19
+],
+"via": "api"
+},
+"2709959": {
+"d": "Green peas, fresh, cooked, no added fat",
+"code": 75224021,
+"per100": [
+84,
+5.63,
+15.01,
+0.42
+],
+"via": "api"
+},
+"2710088": {
+"d": "Olives, NFS",
+"code": 75510000,
+"per100": [
+116,
+0.84,
+6.04,
+10.9
+],
+"via": "api"
+},
+"2710154": {
+"d": "Butter, NFS",
+"code": 81100500,
+"per100": [
+743,
+0.85,
+0.06,
+82.2
+],
+"via": "api"
+},
+"2710180": {
+"d": "Vegetable oil, NFS",
+"code": 82101000,
+"per100": [
+900,
+0,
+0,
+100
+],
+"via": "api"
+},
+"2710204": {
+"d": "Mayonnaise, regular",
+"code": 83107000,
+"per100": [
+680,
+0.96,
+0.57,
+74.85
+],
+"via": "api"
+},
+"2710257": {
+"d": "Sugar, NFS",
+"code": 91101000,
+"per100": [
+401,
+0,
+99.6,
+0.32
+],
+"via": "api"
+},
+"2710281": {
+"d": "Honey",
+"code": 91302010,
+"per100": [
+304,
+0.3,
+82.4,
+0
+],
+"via": "api"
+},
+"2710301": {
+"d": "Jam",
+"code": 91402000,
+"per100": [
+278,
+0.37,
+68.86,
+0.07
+],
+"via": "api"
+},
+"2710327": {
+"d": "Chocolate candy, other, NFS",
+"code": 91705005,
+"per100": [
+535,
+7.65,
+59.4,
+29.66
+],
+"via": "api"
+},
+"2710384": {
+"d": "Coffee, cafe con leche",
+"code": 92101850,
+"per100": [
+40,
+1.67,
+5.63,
+1.13
+],
+"via": "api"
+},
+"2710541": {
+"d": "Soft drink, cola",
+"code": 92410310,
+"per100": [
+42,
+0,
+10.36,
+0.25
+],
+"via": "api"
+},
+"2710745": {
+"d": "Nutritional powder mix, protein, NFS",
+"code": 95230030,
+"per100": [
+352,
+78.13,
+6.25,
+1.56
+],
+"via": "api"
+},
+"2710756": {
+"d": "Energy Drink",
+"code": 95311000,
+"per100": [
+43,
+0.46,
+10.23,
+0
+],
+"via": "api"
+},
+"2710771": {
+"d": "Sports drink, NFS",
+"code": 95321000,
+"per100": [
+26,
+0,
+6.43,
+0
+],
+"via": "api"
+},
+"56130000": {
+"d": "Pasta, cooked",
+"code": "56130000",
+"per100": [
+157,
+5.76,
+30.68,
+0.92
+],
+"via": "nutritionvalue.org"
+},
+"51107010": {
+"d": "Bread, French or Vienna",
+"code": "51107010",
+"per100": [
+272,
+10.75,
+51.88,
+2.42
+],
+"via": "nutritionvalue.org"
+},
+"93401010": {
+"d": "Wine, table, red",
+"code": "93401010",
+"per100": [
+85,
+0.07,
+2.6,
+0.0
+],
+"via": "nutritionvalue.org"
+},
+"25230210": {
+"d": "Ham, prepackaged or deli, luncheon meat",
+"code": "25230210",
+"per100": [
+102,
+16.71,
+0.29,
+3.73
+],
+"via": "nutritionvalue.org"
+},
+"21500100": {
+"d": "Beef, ground",
+"code": "21500100",
+"per100": [
+254,
+25.55,
+0.0,
+16.82
+],
+"via": "nutritionvalue.org"
+},
+"92302000": {
+"d": "Tea, hot, leaf, black",
+"code": "92302000",
+"per100": [
+1,
+0.0,
+0.3,
+0.0
+],
+"via": "nutritionvalue.org"
+},
+"92101000": {
+"d": "Coffee, brewed",
+"code": "92101000",
+"per100": [
+1,
+0.13,
+0.0,
+0.02
+],
+"via": "nutritionvalue.org"
+},
+"11112210": {
+"d": "Milk, low fat (1%)",
+"code": "11112210",
+"per100": [
+43,
+3.38,
+5.18,
+0.95
+],
+"via": "nutritionvalue.org"
+},
+"54325000": {
+"d": "Crackers, saltine",
+"code": "54325000",
+"per100": [
+411,
+9.33,
+74.0,
+8.63
+],
+"via": "nutritionvalue.org"
+},
+"93101000": {
+"d": "Beer",
+"code": "93101000",
+"per100": [
+44,
+0.47,
+3.53,
+0.0
+],
+"via": "nutritionvalue.org"
+},
+"51101000": {
+"d": "Bread, white",
+"code": "51101000",
+"per100": [
+267,
+9.42,
+49.21,
+3.59
+],
+"via": "nutritionvalue.org"
+},
+"58106225": {
+"d": "Pizza, cheese, from restaurant or fast food, medium crust",
+"code": "58106225",
+"per100": [
+266,
+11.39,
+33.33,
+9.69
+],
+"via": "nutritionvalue.org"
+},
+"53209015": {
+"d": "Cookie, chocolate sandwich",
+"code": "53209015",
+"per100": [
+478,
+5.33,
+71.0,
+19.13
+],
+"via": "nutritionvalue.org"
+},
+"BLOOD": {
+"d": "Blood sausage (SR Legacy)",
+"code": "",
+"per100": [
+379,
+14.6,
+1.29,
+34.5
+],
+"via": "nutritionvalue.org"
+}
+}

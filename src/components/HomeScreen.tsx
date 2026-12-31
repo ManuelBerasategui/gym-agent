@@ -10,6 +10,8 @@ import type { AgentBoot, CoachProposal, Session } from "@/types/gym";
 import type { AppPage, Features } from "./AppShell";
 import GymCard from "./GymCard";
 import css from "./Structure.module.css";
+import route from "./Route.module.css";
+import type { RouteKind } from "@/lib/route";
 
 const shortDate = (date: string) => new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${date}T12:00:00-03:00`));
 const fmt = (n: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(n);
@@ -23,10 +25,11 @@ type Props = {
   onLoadRoutine: () => void;
   onTrain: () => void;
   onNavigate: (page: AppPage) => void;
+  onRide: (kind: RouteKind) => void;
 };
 
 /** Pantalla principal: saludo, semana, lo de hoy con un solo botón, últimos entrenamientos y comida. */
-export default function HomeScreen({ boot, session, name, features, busy, onLoadRoutine, onTrain, onNavigate }: Props) {
+export default function HomeScreen({ boot, session, name, features, busy, onLoadRoutine, onTrain, onNavigate, onRide }: Props) {
   const [proposal, setProposal] = useState<CoachProposal | null>(null);
   const [proposalDone, setProposalDone] = useState("");
   const [deciding, setDeciding] = useState(false);
@@ -87,6 +90,11 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       {today.action && <button className="button button-primary full-button" onClick={today.action.run} disabled={busy}>{today.action.label} <span aria-hidden="true">→</span></button>}
       {today.kicker === "PRIMER PASO" && <button className={css.bringPlan} onClick={() => onNavigate("routine")}>Ya tengo una en Training Center</button>}
     </article>
+
+    <section className={`${css.block} ${route.go}`} aria-label="Salir con mapa">
+      <div><h3>Salir con mapa</h3><p>Recorrido, km y velocidad en vivo.</p></div>
+      <div><button onClick={() => onRide("run")}>Correr</button><button onClick={() => onRide("bike")}>Bici</button></div>
+    </section>
 
     <GymCard onStaff={() => onNavigate("gym")} onBook={() => onNavigate("classes")} />
 

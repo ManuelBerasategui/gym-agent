@@ -63,3 +63,14 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
   - Armar otro día sin tocar hoy: `src/lib/plan-day.ts`. Medición en segundos, minutos, km y lastre: `src/lib/effort.ts`.
   - Audio del coach: `src/lib/recorder.ts`, `src/components/VoiceNote.tsx`, `public/grabador.js` y la función `transcribe` (Gemini). Si `transcribe` no responde, se usa el dictado del navegador.
   - Simular otro día: `?dia=1` muestra la barra y `?dia=0` la saca. La fecha de la app sale siempre de `src/lib/clock.ts`; no usar `new Date()` para "hoy".
+
+## Comida con fuente y salidas con mapa (claude, 31/12/2026, rama `claude/ajustes-gimnasio`)
+
+- **Comida:** los valores salen de USDA FoodData Central, FNDDS 2021-2023 (dominio público, CC0). `scripts/food/foods.mjs` dice qué alimento corresponde a cada comida; `scripts/food/usda.json` tiene los valores; `node scripts/food/build.mjs` genera `src/lib/food-data.ts` (no editarlo a mano). Cuenta: valor por 100 g × gramos ÷ 100. La IA no interviene.
+  - 14 valores (`via: "nutritionvalue.org"` en `usda.json`) se leyeron en una página que republica la misma tabla porque la API pública llegó al límite diario; 12 de 12 controles coincidieron. Falta confirmarlos contra la API. La morcilla es de SR Legacy.
+  - `near: true` = equivalente más parecido. Los platos de `RECIPES` suman ingredientes; las cantidades son nuestras y conviene que las revise un nutricionista.
+  - ARGENFOODS (Univ. de Luján) no se usa: el uso comercial pide permiso escrito.
+  - `src/lib/food-chat.ts`: el chat responde "¿cuántas calorías tiene…?" con la misma tabla. La regla equivalente en `supabase/functions/coach/index.ts` está **sin desplegar**.
+- **Salidas con mapa** (correr y bici al aire libre): `src/lib/route.ts` (medición, pausa, filtros de GPS), `RouteTracker.tsx`, `RouteMap.tsx` (MapLibre + OpenFreeMap, sin clave), `RouteHistory.tsx`. Se guarda en `sets.route`, que ya existía: sin migración. En curso queda en `localStorage` (`gym-agent-ride`).
+  - Límite: es una web, así que con el celular bloqueado o en otra app no mide. Falta probarlo caminando con un celular real.
+- **Pruebas:** `tests/route.test.mjs` y `tests/food.test.mjs`.

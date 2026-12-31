@@ -12,6 +12,7 @@ import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import { BUILDING_TITLE, countedExercises, currentSessionExercise, fixDictation, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
 import { activateExercise, createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
+import { foodFactTurn } from "@/lib/food-chat";
 import { isNo, isQuestion, isYes, mentionsPain } from "@/lib/workout-parse";
 import { closeReply, workoutTurn } from "@/lib/workout-turn";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
@@ -720,6 +721,8 @@ async function coachContext(state: ChatState, ctx: ChatContext) {
 export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   await ensureAuth();
   let lastText = fixDictation(messages[messages.length - 1]?.text ?? "");
+  const fact = foodFactTurn(lastText);
+  if (fact) return { reply: fact, state, session: ctx.session };
   const grip = isQuestion(lastText) || (!reportsExercise(lastText) && parseRoutine(lastText).length >= 2) ? null : readGrip(lastText, state, ctx.session);
   if (grip && "ask" in grip) return { reply: grip.ask, state: grip.state, session: ctx.session };
   if (grip) {

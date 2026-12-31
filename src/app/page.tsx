@@ -4,7 +4,11 @@ import { dayStats } from "@/lib/effort";
 import { nowDate } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { currentSessionExercise } from "@/lib/adaptive";
-import { activateExercise, recordPerformed, setWarmupDone } from "@/lib/adaptive-session";
+import { activateExercise, recordPerformed, resolvePerformed, setWarmupDone } from "@/lib/adaptive-session";
+import RouteTracker from "@/components/RouteTracker";
+import type { RideResult } from "@/components/RouteTracker";
+import { readRide, ROUTE_EXERCISE } from "@/lib/route";
+import type { RouteKind } from "@/lib/route";
 import { clearConversation } from "@/lib/chat-store";
 import { closeWorkout, savedRoutineText } from "@/lib/workout-close";
 import ProfileGym from "@/components/ProfileGym";
@@ -89,6 +93,7 @@ export default function Home() {
   const [boot, setBoot] = useState<AgentBoot | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
+  const [ride, setRide] = useState<RouteKind | null>(null);
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [page, setPage] = useState<Page>("today");
   const [started, setStarted] = useState(false);
@@ -144,6 +149,9 @@ export default function Home() {
       if (cancelled) return;
       setBoot(result);
       setSession(result.session);
+      // Una salida a medio hacer vuelve a abrirse sola.
+      const unfinished = readRide("app");
+      if (unfinished) setRide(unfinished.kind); else if (readRide("chat")) setPage("coach");
       const target = new URLSearchParams(window.location.search).get("page");
       if (target === "gym" || target === "classes" || (target === "training" && result.session)) { setPage(target); window.history.replaceState(null, "", window.location.pathname); }
       if (result.prefs.notificationsEnabled && !hasDevicePush()) void showBriefNotification(result.brief);
@@ -273,6 +281,22 @@ export default function Home() {
     void change(async () => applySession((await logSet({ sessionExerciseId: exercise.id, reps, weightKg, restSeconds: exercise.restSeconds })).session));
   }
 
+  /** Guarda la salida medida con el mapa. Si era lo único de hoy, cierra y muestra el resumen. */
+  async function saveRide(result: RideResult) {
+    if (!boot) throw new Error("Sin conexión");
+    const key = boot.brief.templateKey;
+    let current = session;
+    if (!current && !boot.doneToday && key && !boot.brief.isRestDay) setSession(current = await startSession(key));
+    const resolved = await resolvePerformed(ROUTE_EXERCISE[result.kind], current, key);
+    if (!resolved) throw new Error("No encontré la actividad.");
+    if (!current) setSession(resolved.session);
+    const next = await recordPerformed(resolved.session, resolved.exercise, 1, Math.max(1, Math.round(result.seconds / 60)), 0, { durationSeconds: result.seconds, distanceKm: result.km, route: result.route });
+    setRide(null);
+    if (next.exercises.every((e) => e.exercise.modality === "cardio" && e.sets.length)) { finishLocally((await closeWorkout(next)).summary); return; }
+    applySession(next); setPage("training"); setCoachMessage("");
+    void bootAgent().then(setBoot).catch(() => undefined);
+  }
+
   function enableRestAlerts() {
     void change(async () => {
       if (typeof Notification === "undefined") throw new Error(/iphone|ipad/i.test(navigator.userAgent) ? "En iPhone, primero agregá la app a la pantalla de inicio: Compartir y “Agregar a inicio”." : "Este navegador no permite avisos.");
@@ -296,8 +320,9 @@ export default function Home() {
       if (latest.brief.isRestDay) { setPage("coach"); return; }
       const created = await startSession(latest.brief.templateKey ?? undefined);
       setSession(created); setPage("training"); setCoachMessage("");
-      if (latest.brief.activity === "bike_outdoor" || latest.brief.activity === "bike_fixed") {
-        setCoachVoiceMessage({ id: Date.now(), text: latest.brief.activity === "bike_outdoor" ? "Voy a hacer bicicleta al aire libre ahora." : "Voy a hacer bicicleta fija ahora." });
+      if (latest.brief.activity === "bike_outdoor") setRide("bike");
+      if (latest.brief.activity === "bike_fixed") {
+        setCoachVoiceMessage({ id: Date.now(), text: "Voy a hacer bicicleta fija ahora." });
         setTrainingCoachOpen(true);
       }
       setBoot((current) => current ? { ...current, session: created } : current);
@@ -468,12 +493,14 @@ export default function Home() {
   const homeHeader = <TopBar name={userName} onProfile={openProfile} />;
   const bottomNav = <BottomNav page={page} features={features} onNavigate={navigate} />;
 
-  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(summary.totalVolumeKg || summary.bodyReps || summary.distanceKm || summary.exercises.length)}</strong><span>{summary.totalVolumeKg ? "kg movidos" : summary.bodyReps ? "repeticiones" : summary.distanceKm ? "km" : summary.exercises.length === 1 ? "ejercicio" : "ejercicios"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? item.detail : `${item.sets} ${item.sets === 1 ? "serie" : "series"}${item.modality === "calisthenics" ? ` · mejor: ${item.detail}` : ""}${item.improved ? " · mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? "" : item.modality === "calisthenics" ? `Próxima vez: ${item.next}` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
+  if (ride && boot) return <main className="phone-app"><RouteTracker kind={ride} owner="app" onSave={saveRide} onClose={() => setRide(null)} /></main>;
+
+  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? summary.totalSets === 1 ? "actividad" : "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(summary.totalVolumeKg || summary.bodyReps || summary.distanceKm || summary.exercises.length)}</strong><span>{summary.totalVolumeKg ? "kg movidos" : summary.bodyReps ? "repeticiones" : summary.distanceKm ? "km" : summary.exercises.length === 1 ? "ejercicio" : "ejercicios"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? item.detail : `${item.sets} ${item.sets === 1 ? "serie" : "series"}${item.modality === "calisthenics" ? ` · mejor: ${item.detail}` : ""}${item.improved ? " · mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? "" : item.modality === "calisthenics" ? `Próxima vez: ${item.next}` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
     applySession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
-    }} onStartTraining={() => void startToday()} onViewRoutine={() => navigate("routine")} onRestTimer={session ? (seconds) => persistRest(seconds, true) : undefined} onFinished={(reply) => void showSummary(reply)}
+    }} onStartTraining={() => void startToday()} onRide={setRide} onViewRoutine={() => navigate("routine")} onRestTimer={session ? (seconds) => persistRest(seconds, true) : undefined} onFinished={(reply) => void showSummary(reply)}
     initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} />{bottomNav}</main>;
 
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen onTrain={trainDay} onLoaded={() => void bootAgent().then(setBoot).catch(() => undefined)} todaySession={session} allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
@@ -495,8 +522,8 @@ export default function Home() {
       onWarmup={(e, data) => void change(async () => applySession(data ? await recordPerformed(session, e, 1, data.reps, data.weightKg, { warmup: true }) : await setWarmupDone(session, e.id, false)))}
       onSwap={() => void change(async () => { const active = currentSessionExercise(session); if (!active) return; const r = await swapExercise(active.id); applySession(r.session); setCoachMessage(r.message); })}
       onPick={(e) => void change(async () => applySession((await activateExercise(session, e.exercise, boot?.brief.templateKey)).session))}
-      onRest={(seconds, running) => persistRest(seconds, running)} onSkipRest={resetRest} onEnableAlerts={enableRestAlerts} />
-    {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach"><CoachChat onClose={() => setTrainingCoachOpen(false)} boot={boot} session={session}
+      onRide={setRide} onRest={(seconds, running) => persistRest(seconds, running)} onSkipRest={resetRest} onEnableAlerts={enableRestAlerts} />
+    {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach"><CoachChat onClose={() => setTrainingCoachOpen(false)} onRide={setRide} boot={boot} session={session}
       onSession={(next) => { applySession(next); void bootAgent().then(setBoot).catch(() => undefined); }} onRestTimer={(seconds) => persistRest(seconds, true)} onFinished={(reply) => void showSummary(reply)}
       initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} /></section>}
   </>;
@@ -506,7 +533,7 @@ export default function Home() {
     {boot && <HomeScreen boot={boot} session={session} name={userName} features={features} busy={loading} onLoadRoutine={() => {
       if (boot.brief.activity) { void startToday(); return; }
       navigate("coach");
-    }} onTrain={() => navigate("training")} onNavigate={navigate} />}
+    }} onTrain={() => navigate("training")} onNavigate={navigate} onRide={setRide} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {bottomNav}
     {tourOpen && boot && !loading && <Tour features={features} onDone={() => { setTourOpen(false); if (features.coach) navigate("coach"); }} />}

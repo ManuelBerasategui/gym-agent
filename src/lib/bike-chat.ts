@@ -53,7 +53,7 @@ export async function bikeTurn(text: string, state: ChatState, ctx: Context): Pr
   });
   if (!draft.variant) return ask("bike_variant", "¿Bicicleta al aire libre o fija?");
   if (draft.mode === "start" && !draft.durationSeconds && state.asking !== "cardio_tracking") {
-    return ask("cardio_tracking", "Dale, arranquemos. Ya está corriendo el cronómetro.");
+    return ask("cardio_tracking", draft.variant === "outdoor" ? "Dale. Tocá “Abrir el mapa” y te voy marcando el recorrido, los km y la velocidad media." : "Dale, arranquemos. Ya está corriendo el cronómetro.");
   }
   if (ctx.trackedRoute?.length) draft.route = ctx.trackedRoute.slice(0, 2000);
   if (draft.durationSeconds === undefined) return ask("cardio_duration", "¿Cuánto tiempo hiciste de bicicleta?");
