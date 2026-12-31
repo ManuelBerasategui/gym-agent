@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import styles from "./FoodTracker.module.css";
-import { withGrams, withoutItem } from "@/lib/food";
+import { mealFromLabel, withGrams, withoutItem } from "@/lib/food";
 import FoodSources from "./FoodSources";
 
 import type { FoodDiaryEntry, FoodHistoryDay, FoodMealDraft, FoodNutrients } from "@/types/food";
@@ -29,6 +29,8 @@ function displayMacro(value: number) {
   return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 }).format(value);
 }
 
+const LABEL_FIELDS: [string, string, string][] = [["name", "¿Qué es?", ""], ["portion", "Porción", "g"], ["kcal", "Calorías", "kcal"], ["protein", "Proteínas", "g"], ["carbs", "Carbohidratos", "g"], ["fat", "Grasas totales", "g"], ["eaten", "¿Cuánto comiste?", "g"]];
+
 /** Saltos cómodos para ajustar la porción. */
 const stepOf = (grams: number) => grams <= 40 ? 5 : grams <= 100 ? 10 : 25;
 
@@ -43,6 +45,7 @@ export default function FoodTracker({ entries, history = [], loading = false, sa
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [draft, setDraft] = useState<FoodMealDraft | null>(null);
+  const [label, setLabel] = useState<Record<string, string> | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [localError, setLocalError] = useState("");
   const [pendingDelete, setPendingDelete] = useState("");
@@ -74,12 +77,20 @@ export default function FoodTracker({ entries, history = [], loading = false, sa
     finally { setAnalyzing(false); }
   }
 
+  function readLabel() {
+    if (!label) return;
+    const num = (key: string) => label[key]?.trim() ? Number(label[key].replace(",", ".")) : NaN;
+    setLocalError("");
+    try { setDraft(mealFromLabel({ name: label.name ?? "", portion: num("portion"), caloriesKcal: num("kcal"), proteinG: num("protein"), carbohydratesG: num("carbs"), fatG: num("fat"), eaten: num("eaten") })); }
+    catch (cause) { setLocalError(cause instanceof Error ? cause.message : "Revisá los datos de la etiqueta."); }
+  }
+
   async function saveMeal() {
     if (!draft) return;
     setLocalError("");
     try {
       await onSave(photo, draft);
-      setPhoto(null); setPreviewUrl(""); setDraft(null); setDescription("");
+      setPhoto(null); setPreviewUrl(""); setDraft(null); setDescription(""); setLabel(null);
       if (cameraInput.current) cameraInput.current.value = "";
       if (galleryInput.current) galleryInput.current.value = "";
     } catch (cause) { setLocalError(cause instanceof Error ? cause.message : "No pudimos guardar esta comida."); }
@@ -117,7 +128,7 @@ export default function FoodTracker({ entries, history = [], loading = false, sa
         <div className={styles.foodItems}>{draft.items.map((item) => <div className={styles.item} key={item.id}>
           <div className={styles.itemTop}><strong>{item.name}</strong><b>{displayNumber(item.caloriesKcal)} kcal</b></div>
           <small>{item.portion} · {displayMacro(item.proteinG)} g de proteína</small>
-          <small>{item.recipe ? `Suma de ingredientes: ${item.recipe.join(", ")} (USDA).` : `${item.near ? "Equivalente más parecido en la tabla del USDA" : "Tabla del USDA"}: ${item.source}.`}</small>
+          <small>{item.label ? `Datos de la etiqueta: ${item.label}.` : item.recipe ? `Suma de ingredientes: ${item.recipe.join(", ")} (USDA).` : `${item.near ? "Equivalente más parecido en la tabla del USDA" : "Tabla del USDA"}: ${item.source}.`}</small>
           <div className={styles.grams}>
             <button type="button" aria-label={`Menos ${item.name}`} disabled={saving} onClick={() => setDraft(withGrams(draft, item.id, (item.grams ?? 0) - stepOf(item.grams ?? 0)))}>−</button>
             <label><input inputMode="numeric" aria-label={`Gramos de ${item.name}`} value={item.grams ?? ""} onFocus={(e) => e.target.select()} onChange={(e) => { const g = Number(e.target.value.replace(/\D/g, "")); if (g > 0) setDraft(withGrams(draft, item.id, g)); }} /> g</label>
@@ -130,11 +141,17 @@ export default function FoodTracker({ entries, history = [], loading = false, sa
         <p className={styles.disclaimer}>Es una estimación. Lo que más la cambia es la porción: ajustá los gramos si comiste más o menos.</p>
         <button className={styles.cameraButton} onClick={() => void saveMeal()} disabled={saving}>{saving ? "Guardando…" : "Guardar comida"}</button>
         <button className={styles.removePhoto} onClick={() => setDraft(null)} disabled={saving}>Corregir</button>
-      </div> : <form className={styles.photoActions} onSubmit={(event) => { event.preventDefault(); void analyzeMeal(); }}>
+      </div> : label ? <form className={styles.label} onSubmit={(event) => { event.preventDefault(); readLabel(); }}>
+        <p>Copiá los números de la porción que figura en el envase.</p>
+        {LABEL_FIELDS.map(([key, title, unit]) => <label key={key} className={unit ? "" : styles.wide}><span>{title}</span><div><input value={label[key] ?? ""} inputMode={unit ? "decimal" : "text"} maxLength={unit ? 7 : 80} onChange={(event) => setLabel({ ...label, [key]: event.target.value })} />{unit && <b>{unit}</b>}</div></label>)}
+        <button className={styles.cameraButton} type="submit">Calcular</button>
+        <button className={styles.removePhoto} type="button" onClick={() => { setLabel(null); setLocalError(""); }}>Volver</button>
+      </form> : <form className={styles.photoActions} onSubmit={(event) => { event.preventDefault(); void analyzeMeal(); }}>
         <input className={styles.mealInput} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={200} placeholder="Ej: milanesa con puré" aria-label="¿Qué comiste?" />
         <button className={styles.cameraButton} type="submit" disabled={analyzing || !description.trim()}>Estimar nutrientes</button>
         {photo ? <button type="button" className={styles.galleryButton} onClick={() => { setPhoto(null); setPreviewUrl(""); }}>Quitar foto</button>
           : <div className={styles.photoRow}><button type="button" className={styles.galleryButton} onClick={() => cameraInput.current?.click()}>Sacar foto</button><button type="button" className={styles.galleryButton} onClick={() => galleryInput.current?.click()}>Galería</button></div>}
+        <button type="button" className={styles.removePhoto} onClick={() => { setLabel({ name: description }); setLocalError(""); }}>Viene en paquete: cargar la etiqueta</button>
       </form>}
       <input ref={cameraInput} className={styles.hiddenInput} type="file" accept="image/*" capture="environment" aria-label="Sacar foto a la comida" onChange={(event) => choosePhoto(event.target.files?.[0])} />
       <input ref={galleryInput} className={styles.hiddenInput} type="file" accept="image/*" aria-label="Elegir foto de la galería" onChange={(event) => choosePhoto(event.target.files?.[0])} />

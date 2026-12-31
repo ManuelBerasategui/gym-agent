@@ -23,7 +23,7 @@ export default function Landing({ onStart }: { onStart: () => void }) {
       </div>
 
       <section className={css.copy}>
-        <p className={css.brand}>Gym Agent</p>
+        <p className={css.brand}>Coach</p>
         <h1>Vos entrená. El coach anota.</h1>
         <p className={css.lead}>Contale qué hiciste, hablando. Registra tus series y te dice cuánto subir.</p>
         <button onClick={onStart}>Empezar a entrenar</button>

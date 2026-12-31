@@ -10,6 +10,7 @@ const read = (text) => { const d = estimateMeal(text); return { list: d.items.ma
 test("cada valor sale del USDA o de una receta con ingredientes a la vista", () => {
   const official = new Map(Object.values(usda).map((x) => [x.d, x.per100]));
   for (const r of FOOD_ROWS) {
+    if (r.label) continue; // Lo controla la prueba de la etiqueta.
     if (r.recipe) { assert.ok(r.recipe.length > 1, r.name); continue; }
     assert.deepEqual(r.per100, official.get(r.usda), r.name);
   }
@@ -70,4 +71,21 @@ test("el coach responde calorías con la tabla y deja pasar lo demás", async ()
   assert.match(foodFactTurn("cuanta proteína tienen 200 gramos de pollo"), /^Pechuga de pollo \(200 g\).* 59 g de proteína/);
   assert.match(foodFactTurn("cuántas calorías tiene la proteína en polvo"), /^Proteína en polvo/);
   for (const t of ["cuánta proteína tengo que comer por día", "cuántas calorías quemé corriendo", "hice 3 series de pecho", "cuántas calorías tiene el kimchi", "Banco plano 40 kg 10 repeticiones", "cuanta proteina necesito si como pollo"]) assert.equal(foodFactTurn(t), null, t);
+});
+
+test("galletitas de paquete: usa la etiqueta y respeta el peso", async () => {
+  const { mealFromLabel } = await import("../src/lib/food.ts");
+  for (const [text, grams] of [["9 de oro", 5], ["6 galletitas 9 de oro", 30], ["200 g de galletitas 9 de oro", 200], ["bizcochitos de grasa 200 g", 200], ["nueve de oro 200 gramos", 200], ["un paquete de 9 de oro", 210], ["medio paquete de bizcochitos de grasa", 105]]) {
+    const { d, list } = read(text);
+    assert.deepEqual(list, [`Bizcochitos de grasa ${grams}`], text);
+    assert.equal(d.items[0].label, "9 de Oro Clásicos");
+  }
+  const { nutrients } = read("200 g de 9 de oro").d;
+  assert.deepEqual(nutrients, { caloriesKcal: 960, proteinG: 20, carbohydratesG: 120, fatG: 46.7 });
+  assert.deepEqual(read("milanesa 200 g con puré").list, ["Milanesa de carne 200", "Puré de papas 200"]);
+  assert.deepEqual(read("pollo 200 g de arroz").list, ["Pechuga de pollo 180", "Arroz blanco 200"]);
+  assert.deepEqual(read("un paquete de galletitas").unknown, ["cuánto trae el paquete"]);
+  const label = { name: "9 de Oro", portion: 30, caloriesKcal: 144, proteinG: 3, carbohydratesG: 18, fatG: 7, eaten: 60 };
+  assert.deepEqual(mealFromLabel(label).nutrients, { caloriesKcal: 288, proteinG: 6, carbohydratesG: 36, fatG: 14 });
+  for (const bad of [{ name: " " }, { portion: NaN }, { caloriesKcal: NaN }, { carbohydratesG: 60 }, { eaten: 0 }]) assert.throws(() => mealFromLabel({ ...label, ...bad }));
 });

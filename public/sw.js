@@ -1,11 +1,11 @@
 self.addEventListener("push", (event) => {
   let payload = {};
   try { payload = event.data ? event.data.json() : {}; } catch { payload = { body: event.data?.text() ?? "" }; }
-  const title = payload.title || "Gym Agent";
+  const title = payload.title || "Coach";
   const options = {
     body: payload.body || "Tu coach tiene algo para vos.",
     icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    badge: "/badge-96.png",
     data: { url: payload.url || "/" },
     tag: payload.tag || "gym-agent-notification",
     renotify: true,

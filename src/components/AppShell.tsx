@@ -15,7 +15,7 @@ export function featuresOf(visible?: Record<string, boolean>): Features {
 export function TopBar({ title, name, onProfile, onBack }: { title?: ReactNode; name?: string | null; onProfile: () => void; onBack?: () => void }) {
   return <header className={`app-header ${css.topBar}`}>
     {onBack ? <button className={css.back} onClick={onBack} aria-label="Volver">‹</button> : null}
-    <div className={css.topTitle}>{title ?? <span className="wordmark">GYM<span>AGENT</span></span>}</div>
+    <div className={css.topTitle}>{title ?? <span className="wordmark">COACH</span>}</div>
     <button className={css.avatar} onClick={onProfile} aria-label="Perfil y preferencias" data-tour="profile">
       {name?.trim() ? name.trim()[0].toUpperCase() : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>}
     </button>

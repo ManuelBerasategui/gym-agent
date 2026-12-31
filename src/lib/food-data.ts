@@ -1,9 +1,10 @@
-// GENERADO por scripts/food/build.mjs. No editar a mano: los valores salen del USDA (FoodData Central, FNDDS 2021-2023, dominio público).
+// GENERADO por scripts/food/build.mjs. No editar a mano: los valores salen del USDA (FoodData Central, FNDDS 2021-2023, dominio público) o de la etiqueta del envase.
 export type FoodRow = {
   name: string; unit: string; /** Gramos de una unidad. */ grams: number;
   /** Por 100 g: kcal, proteínas, carbohidratos y grasas. */ per100: number[];
   /** Nombre del alimento en la tabla del USDA. */ usda?: string; code?: string | number; /** Es el equivalente más parecido, no el mismo corte o preparación. */ near?: boolean;
-  /** Plato calculado sumando sus ingredientes. */ recipe?: string[]; alias: string[];
+  /** Plato calculado sumando sus ingredientes. */ recipe?: string[];
+  /** Envasado: producto de cuya etiqueta salen los valores, y cuánto trae el paquete. */ label?: string; pack?: number; alias: string[];
 };
 export const FOOD_ROWS: FoodRow[] = [
   {"name":"Milanesa de carne","unit":"unidad","grams":150,"per100":[306,19.9,7.94,21.05],"usda":"Beef, steak, country fried","code":21104110,"near":true,"alias":["milanesa de carne","milanesa de ternera","milanesa de nalga","milanesa","mila"]},
@@ -161,4 +162,5 @@ export const FOOD_ROWS: FoodRow[] = [
   {"name":"Locro","unit":"plato","grams":350,"per100":[136.77,8.08,12.6,6.58],"recipe":["choclo 110 g","porotos 60 g","zapallo 100 g","cerdo 50 g","chorizo 30 g"],"alias":["locro"]},
   {"name":"Alfajor de chocolate","unit":"unidad","grams":55,"per100":[428.15,6.26,61.97,17.4],"recipe":["galletita dulce 27 g","dulce de leche 18 g","baño de chocolate 10 g"],"alias":["alfajor"]},
   {"name":"Tostadas con palta y huevo","unit":"porción","grams":170,"per100":[190.21,7.27,18.36,10.44],"recipe":["tostada 45 g","palta 75 g","huevo 50 g"],"alias":["tostada con palta y huevo","tostadas con palta y huevo","avocado toast"]},
+  {"name":"Bizcochitos de grasa","unit":"unidad","grams":5,"pack":210,"per100":[480,10,60,23.33],"label":"9 de Oro Clásicos","alias":["bizcochito de grasa 9 de oro","galletita de grasa 9 de oro","bizcochito 9 de oro","galletita 9 de oro","galleta 9 de oro","9 de oro","bizcochito de grasa","bizcocho de grasa","galletita de grasa","bizcochito"]},
 ];

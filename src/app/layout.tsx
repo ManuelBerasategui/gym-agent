@@ -16,10 +16,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Gym Agent — Tu compañero de entrenamiento",
+  title: "Coach — Tu compañero de entrenamiento",
   description: "Tu rutina, tus series y tus descansos en un solo lugar. Entrená a tu ritmo con un coach que te acompaña.",
   icons: { icon: "/icon.svg", apple: "/apple-icon.png" },
-  appleWebApp: { capable: true, title: "Gym Agent" },
+  appleWebApp: { capable: true, title: "Coach" },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f0f3f8" };

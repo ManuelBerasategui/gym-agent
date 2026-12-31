@@ -2,7 +2,7 @@ import { nowDate, sessionDay } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, loadPrevious } from "@/lib/gym";
 import { getRoutine } from "@/lib/routines";
-import type { DailyBrief, DayKey, ExerciseSuggestion, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
+import type { DailyBrief, DayKey, ExerciseSuggestion, RoutineItem, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
 import { dayPlan, argDate } from "@/lib/schedule-model";
 import { workHistory, type ExerciseHistory } from "@/lib/day-plan";
 import { progressionFor, workingWeight, type Progression } from "@/lib/progression";
@@ -153,7 +153,7 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     const extraNames = (todayItems(prefs)).map((item) => item.name);
     const title = extraNames.length === 1 || (extraNames.length === 2 && new Set(todayItems(prefs).map((item) => item.modality)).size === 2) ? extraNames.join(" y ") : baseTitle;
     return { date, templateKey: null, activity: scheduled.activity, isRestDay: false, title,
-      notificationTitle: "¿Vas a entrenar hoy?", notificationBody: `Hoy tenías ${title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`,
+      notificationTitle: "¿Vas a entrenar hoy?", notificationBody: `Hoy tenías ${title.toLowerCase()} en tu plan. Abrí la app y confirmale al coach.`,
       headline: `Hoy toca ${title.toLowerCase()}. Arrancá cuando quieras.`, suggestions: [] };
   }
   if (!key) {
@@ -161,7 +161,7 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     return {
       date, templateKey: null, isRestDay: true, title: "Descanso",
       notificationTitle: hasWeeklyPlan ? "¿Vas al gimnasio igual hoy?" : "Hoy descansás",
-      notificationBody: hasWeeklyPlan ? "Hoy te tocaba descansar. Abrí Gym Agent y contale al coach qué vas a hacer." : "Hoy no toca entrenar. Mañana seguimos.",
+      notificationBody: hasWeeklyPlan ? "Hoy te tocaba descansar. Abrí la app y contale al coach qué vas a hacer." : "Hoy no toca entrenar. Mañana seguimos.",
       headline: "Hoy descansás. Recuperar también es entrenar.",
       suggestions: [],
     };
@@ -215,7 +215,7 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
   return {
     date, templateKey: key, isRestDay: false, title: tpl.title,
     notificationTitle: "¿Vas a entrenar hoy?",
-    notificationBody: proposals.length ? `Hoy toca ${tpl.title.toLowerCase()}. ${proposals[0].message}` : `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`, headline, suggestions,
+    notificationBody: proposals.length ? `Hoy toca ${tpl.title.toLowerCase()}. ${proposals[0].message}` : `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí la app y confirmale al coach.`, headline, suggestions,
   };
 }
 
@@ -228,6 +228,16 @@ export async function showBriefNotification(brief: DailyBrief): Promise<boolean>
 }
 
 // ---------- Rutinas ----------
+
+/** Lo que se arma en un día de calistenia si no pidió otra cosa. El aviso diario usa los mismos: push-worker. */
+export const CALISTHENICS = ["Flexiones de brazos", "Dominadas", "Elevación de piernas"];
+export async function calisthenicsItems(): Promise<RoutineItem[]> {
+  const extras = todayItems(await getPrefs());
+  if (extras.length) return extras as RoutineItem[];
+  const { data, error } = await supabase.from("exercises").select("id, name, default_sets, default_reps").in("name", CALISTHENICS).is("owner", null);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((e: any) => ({ exerciseId: e.id, name: e.name, sets: e.default_sets, reps: e.default_reps, weightKg: 0 }));
+}
 
 /** Devuelve la sesión activa de hoy o null si no hay ninguna cargada (estado "no hay rutinas cargadas"). */
 export async function findTodaySession(): Promise<Session | null> {
@@ -248,7 +258,7 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
     const prefs = await getPrefs();
     const customExtras = todayItems(prefs);
     const names = brief.activity === "bike_outdoor" ? ["Bicicleta al aire libre"] : brief.activity === "bike_fixed" ? ["Bicicleta fija"]
-      : customExtras.length ? [] : brief.activity === "cardio" ? ["Correr"] : ["Flexiones de brazos", "Dominadas", "Elevación de piernas"];
+      : customExtras.length ? [] : brief.activity === "cardio" ? ["Correr"] : CALISTHENICS;
     const [{ data: activities, error: activityError }, { data: customCatalog, error: customError }] = await Promise.all([
       names.length ? supabase.from("exercises").select("id, rest_seconds, default_sets, default_reps, default_weight_kg").in("name", names)
         : Promise.resolve({ data: [], error: null } as any),

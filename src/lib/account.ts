@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { releaseDevicePush } from "@/lib/push";
 
 /** El DNI puede venir con puntos o espacios. Una contraseña que no es solo números queda como está. */
 export const secret = (value: string) => /^[\d.\s]+$/.test(value) ? value.replace(/\D/g, "") : value;
@@ -29,10 +30,10 @@ export async function accountName(): Promise<string> {
 }
 
 /** Crea la cuenta. Devuelve false si falta confirmar el email. Si ya venía usando la app sin cuenta, conserva lo cargado. */
-export async function register(name: string, email: string, dni: string): Promise<boolean> {
+export async function register(name: string, email: string, dni: string, tester = false): Promise<boolean> {
   if (!email.trim()) throw new Error("Escribí tu email.");
   if (!validDni(dni)) throw new Error("Revisá el DNI: tiene que tener 7 u 8 números.");
-  const mail = email.trim().toLowerCase(), password = secret(dni), emailRedirectTo = window.location.origin, profile = { name: name.trim().slice(0, 40) };
+  const mail = email.trim().toLowerCase(), password = secret(dni), emailRedirectTo = window.location.origin, profile = { name: name.trim().slice(0, 40), ...(tester ? { tester: true } : {}) };
   const { data: now } = await supabase.auth.getSession();
   if (now.session?.user.is_anonymous) {
     const { data, error } = await supabase.auth.updateUser({ email: mail, password, data: profile }, { emailRedirectTo });
@@ -53,6 +54,7 @@ export async function signIn(email: string, password: string): Promise<void> {
 
 /** Cierra la sesión y deja el celular como nuevo: el próximo que entre no ve nada de esta cuenta. */
 export async function signOut(): Promise<void> {
+  await releaseDevicePush().catch(() => undefined);
   await supabase.auth.signOut({ scope: "local" });
   const tour = window.localStorage.getItem("gym-agent-tour-v1");
   for (const key of Object.keys(window.localStorage)) if (key.startsWith("gym-agent-")) window.localStorage.removeItem(key);

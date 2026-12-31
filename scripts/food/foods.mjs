@@ -170,3 +170,10 @@ export const RECIPES = [
   ["Alfajor de chocolate", "unidad", 55, "alfajor", [["galletita dulce", 2707970, 27], ["dulce de leche", 2705699, 18], ["baño de chocolate", 2710327, 10]]],
   ["Tostadas con palta y huevo", "porción", 170, "tostada con palta y huevo|tostadas con palta y huevo|avocado toast", [["tostada", 2707599, 45], ["palta", 2709223, 75], ["huevo", 2707154, 50]]],
 ];
+
+// Envasados con los números de SU etiqueta (no del USDA). [nombre, unidad, gramos de una unidad, gramos del paquete, etiqueta, porción en gramos, [kcal, proteínas, carbohidratos, grasas] de esa porción, alias]
+export const LABELS = [
+  // Foto de la etiqueta, 31/12/2026: 6 unidades (30 g), 7 porciones por paquete.
+  ["Bizcochitos de grasa", "unidad", 5, 210, "9 de Oro Clásicos", 30, [144, 3, 18, 7],
+    "bizcochito de grasa 9 de oro|galletita de grasa 9 de oro|bizcochito 9 de oro|galletita 9 de oro|galleta 9 de oro|9 de oro|bizcochito de grasa|bizcocho de grasa|galletita de grasa|bizcochito"],
+];

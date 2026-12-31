@@ -97,3 +97,29 @@ test("los avisos dicen la causa exacta", async () => {
   assert.match(testPushMessage({ devices: 1, sent: 0, failed: [410] }), /venció/);
   assert.match(testPushMessage({ devices: 1, sent: 0, failed: [403] }), /error 403/);
 });
+
+test("la cuenta de pruebas arma 100 días creíbles y con propuestas de cada tipo", async () => {
+  const { buildHistory } = await import("../src/lib/test-account.ts");
+  const { progressionFor } = await import("../src/lib/progression.ts");
+  const row = (default_sets, default_reps, default_weight_kg) => ({ default_sets, default_reps, default_weight_kg });
+  const catalog = new Map(Object.entries({ "Press banca": row(4, 8, 42.5), "Press inclinado con mancuernas": row(4, 10, 16), "Press militar": row(3, 10, 12), "Elevaciones laterales": row(3, 12, 6), "Tríceps en polea": row(3, 12, 20) }));
+  const days = buildHistory("2026-12-31", catalog);
+  assert.ok(days.length > 75 && days.length < 90, String(days.length));
+  assert.equal(new Set(days.map((d) => d.date)).size, days.length);
+  assert.ok(days.every((d) => d.date >= "2026-09-22" && d.date < "2026-12-31"));
+  for (const title of ["Pecho, hombro y tríceps", "Calistenia", "Correr", "Bicicleta fija", "Piernas"]) assert.ok(days.some((d) => d.title === title), title);
+  for (const s of days.flatMap((d) => d.exercises).flatMap((e) => e.sets)) assert.ok(Number.isInteger(s.reps) && s.reps > 0 && s.weight_kg >= 0);
+  const propose = (name, sets, reps, equipment, modality) => progressionFor({ exerciseId: name, name, equipment, modality, sets, reps,
+    days: days.flatMap((d) => d.exercises.filter((e) => e.name === name).map((e) => ({ date: d.date, sets: e.sets.map((s) => ({ reps: s.reps, weightKg: s.weight_kg, feel: s.feel })) }))) });
+  const banca = propose("Press banca", 4, 8, "barbell");
+  assert.deepEqual([banca.kind, banca.setsWith, banca.from, banca.to], ["weight", 1, 42.5, 47.5]);
+  assert.deepEqual([propose("Press inclinado con mancuernas", 4, 10, "dumbbell").setsWith, propose("Press inclinado con mancuernas", 4, 10, "dumbbell").to], [2, 17]);
+  assert.equal(propose("Press militar", 3, 10, "free_weight").kind, "reps");
+  assert.equal(propose("Elevaciones laterales", 3, 12, "dumbbell"), null);
+  assert.equal(propose("Flexiones de brazos", 3, 10, "bodyweight", "calisthenics").to, 20);
+});
+
+test("el aviso diario arma la calistenia con los mismos ejercicios que la app", () => {
+  const list = (file) => readFileSync(new URL(file, import.meta.url), "utf8").match(/CALISTHENICS = (\[[^\]]+\])/)[1];
+  assert.equal(list("../src/lib/plan.ts"), list("../supabase/functions/push-worker/index.ts"));
+});

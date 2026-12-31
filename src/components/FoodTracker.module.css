@@ -108,3 +108,11 @@
 .sources summary{display:flex;align-items:center;min-height:48px;font-size:14px;font-weight:700;cursor:pointer}
 .sources p{margin:0 0 12px;color:#4d5a64;font-size:13px;line-height:1.5}
 .sources a{color:#176b45;font-weight:700}
+.label{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.label>p,.label>button,.label .wide{grid-column:1/-1}
+.label>p{margin:0;color:#64717c;font-size:13px;line-height:1.4}
+.label label{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:600;color:#1c2630}
+.label label div{display:flex;align-items:center;gap:6px}
+.label input{width:100%;min-width:0;height:48px;padding:0 12px;border:1px solid #e1e8ec;border-radius:14px;background:#f8fafb;color:#1c2630;font-size:16px}
+.label b{color:#64717c;font-size:13px;font-weight:600}
+.photoActions .removePhoto,.label .removePhoto{min-height:44px;color:#64717c;font-size:13px}

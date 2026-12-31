@@ -36,27 +36,46 @@ export function estimateMeal(description: string): FoodMealDraft {
   let text = ` ${wordsToDigits(description.replace(/(\d),(\d)/g, "$1.$2").replace(/\bmedia pizza\b/gi, "4 porciones de pizza").replace(/\b(una |1 )?pizza entera\b/gi, "8 porciones de pizza").replace(/\bun cuarto de kilo\b/gi, "250 gramos").replace(/\bmedio kilo\b/gi, "500 gramos").replace(/\bmedi[oa]\b/gi, "0.5").replace(/[;:()\n+]/g, " ")).replace(/,/g, " ")} `;
   // normalize() de voz saca los puntos: recomponemos el medio
   text = text.replace(/ 0 5 /g, " 0.5 ");
-  const found: { at: number; item: FoodItem }[] = [];
+  const found: { at: number; item: FoodItem }[] = [], unsure: string[] = [];
   for (const { row, find } of MATCHERS) {
-    const re = new RegExp(`(?:(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(gramos?|grs?|g|kilos?|kg|ml|cc|litros?|l)?\\s+(?:de\\s+)?)?(?:(porcion|plato|vaso|taza|rodaja|feta|lata|medida|unidad|pedazo|pote|copa|botella|bocha|pieza|scoop|cucharadita|cucharada)(?:es|s)?\\s+)?(?:de\\s+)?(?<![a-z])${find}(?![a-z])`);
+    const re = new RegExp(`(?:(?<![\\d.])(\\d+(?:\\.\\d+)?)\\s*(gramos?|grs?|g|kilos?|kg|ml|cc|litros?|l)?\\s+(?:de\\s+)?)?(?:(porcion|plato|vaso|taza|rodaja|feta|lata|medida|unidad|paquete|pedazo|pote|copa|botella|bocha|pieza|scoop|cucharadita|cucharada)(?:es|s)?\\s+)?(?:de\\s+)?(?<![a-z])${find}(?![a-z])`);
     const m = text.match(re);
     if (!m) continue;
-    const n = m[1] ? +m[1] : 1;
+    // "galletitas 200 g": el peso también puede venir después.
+    const end = (m.index ?? 0) + m[0].length, after = m[1] ? null : text.slice(end).match(/^\s+(?:unos\s+)?(\d+(?:\.\d+)?)\s*(gramos?|grs?|g|kilos?|kg|ml|cc)(?=\s*$|\s+(?:con|y|mas)\s)/);
+    const n = m[1] ? +m[1] : after ? +after[1] : 1, measure = m[2] ?? after?.[2];
+    const pack = !measure && m[3] === "paquete" ? row.pack : undefined;
+    if (!measure && m[3] === "paquete" && !pack) unsure.push("cuánto trae el paquete");
     // Una cucharada de algo que se mide distinto: 15 g, o 5 g si es cucharadita.
     const spoon = m[3] && m[3] !== row.unit ? m[3] === "cucharada" ? 15 : m[3] === "cucharadita" ? 5 : 0 : 0;
-    const weighed = Boolean(m[2]), scale = weighed ? /^(k|l)/.test(m[2]) ? 1000 : 1 : spoon || row.grams;
+    const weighed = Boolean(measure), scale = measure ? /^(k|l)/.test(measure) ? 1000 : 1 : spoon || pack || row.grams;
     const g = Math.min(3000, Math.max(1, Math.round(scale * (weighed ? n : Math.min(20, Math.max(0.1, n))))));
     found.push({ at: m.index ?? 0, item: { id: `${row.name}-${found.length}`, name: row.name, grams: g, per100: row.per100,
-      portion: weighed ? `${g} g` : `${String(n).replace(".", ",")} ${spoon ? plural(m[3], n) : plural(row.unit, n)}, unos ${g} g`,
-      ...(row.usda ? { source: row.usda } : {}), ...(row.code ? { sourceCode: String(row.code) } : {}), ...(row.near ? { near: true } : {}), ...(row.recipe ? { recipe: row.recipe } : {}), ...nutrientsOf(row.per100, g) } });
+      portion: weighed ? `${g} g` : `${String(n).replace(".", ",")} ${spoon || pack ? plural(m[3], n) : plural(row.unit, n)}, unos ${g} g`,
+      ...(row.usda ? { source: row.usda } : {}), ...(row.code ? { sourceCode: String(row.code) } : {}), ...(row.near ? { near: true } : {}), ...(row.recipe ? { recipe: row.recipe } : {}), ...(row.label ? { label: row.label } : {}), ...nutrientsOf(row.per100, g) } });
     text = text.replace(re, " ".repeat(m[0].length));
+    if (after) text = text.slice(0, end) + " ".repeat(after[0].length) + text.slice(end + after[0].length);
   }
   if (!found.length) throw new Error("No reconocí esa comida. Probá con algo como \"milanesa con puré\" o \"2 empanadas\".");
   const items = found.sort((a, b) => a.at - b.at).map((x) => x.item);
   return {
     name: items.map((i) => i.name).join(", ").slice(0, 200), items, nutrients: total(items),
-    unknown: [...new Set(text.split(/\s+/).filter((w) => w.length > 2 && !/\d/.test(w) && !STOP.has(w)))],
+    unknown: [...new Set([...unsure, ...text.split(/\s+/).filter((w) => w.length > 2 && !/\d/.test(w) && !STOP.has(w))])],
   };
+}
+
+export type PackLabel = { name: string; /** Gramos de la porción de la etiqueta. */ portion: number; caloriesKcal: number; proteinG: number; carbohydratesG: number; fatG: number; /** Gramos que comió. */ eaten: number };
+/** Lo que dice la etiqueta del envase, llevado a lo que comió. */
+export function mealFromLabel(l: PackLabel): FoodMealDraft {
+  const name = l.name.trim().slice(0, 80), values = [l.caloriesKcal, l.proteinG, l.carbohydratesG, l.fatG];
+  if (!name) throw new Error("Escribí qué es.");
+  if (!(l.portion > 0 && l.portion <= 1000) || !(l.eaten > 0 && l.eaten <= 3000)) throw new Error("Revisá los gramos de la porción y los que comiste.");
+  if (values.some((v) => !Number.isFinite(v) || v < 0)) throw new Error("Completá calorías, proteínas, carbohidratos y grasas. Si dice cero, poné 0.");
+  // Nada tiene más de 100 g de nutrientes ni más de 900 kcal cada 100 g: seguro se mezclaron columnas.
+  if (values[1] + values[2] + values[3] > l.portion * 1.05 || values[0] > l.portion * 9.3) throw new Error("Esos números no cierran con la porción. Fijate que sean todos de la misma columna.");
+  const per100 = values.map((v) => Math.round(v * 10000 / l.portion) / 100), grams = Math.round(l.eaten);
+  const items: FoodItem[] = [{ id: "etiqueta-0", name, grams, per100, portion: `${grams} g`, label: name, ...nutrientsOf(per100, grams) }];
+  return { name, items, nutrients: total(items) };
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

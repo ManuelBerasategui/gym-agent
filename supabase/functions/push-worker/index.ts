@@ -1,3 +1,5 @@
+// deno-lint-ignore-file no-explicit-any
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 import { progressionFor, type Progression, type WorkDay } from "../_shared/progression.ts";
@@ -9,6 +11,62 @@ const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const TEST_DELAY_MS = 5_000;
 
+const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const ROUTINES: Record<string, string> = { push: "Pecho, hombro y tríceps", pull: "Espalda y bíceps", legs: "Piernas", full: "Full body" };
+const ACTIVITIES: Record<string, string> = { calisthenics: "calistenia", cardio: "cardio", bike_fixed: "bicicleta fija", bike_outdoor: "bicicleta al aire libre" };
+// Los mismos ejercicios que arma la app en un día de calistenia: src/lib/plan.ts.
+const CALISTHENICS = ["Flexiones de brazos", "Dominadas", "Elevación de piernas"];
+type Item = { exerciseId: string; name: string; sets: number; reps: number };
+type Prefs = { user_id: string; plan: any; activity_habits: any; training_overrides: any };
+
+/** Qué toca en una fecha: lo cambiado para ese día le gana a la costumbre, y la costumbre a la semana. Igual que dayPlan en la app. */
+function planFor(pref: Prefs, date: string): { key?: string; activity?: string } | null {
+  const over = pref.training_overrides ?? {}, day = DAY_KEYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
+  if (Object.hasOwn(over, date)) return over[date] ? { key: over[date].key, activity: over[date].activity } : null;
+  const habit = (pref.activity_habits ?? {})[day], key = (pref.plan ?? {})[day];
+  return habit ? { activity: habit.activity } : key ? { key } : null;
+}
+
+/** Qué subir ese día, con las mismas reglas que la app. Sin rutina guardada o sin historial, no propone nada. */
+async function proposalsFor(db: any, userId: string, plan: { key?: string; activity?: string }, date: string): Promise<Progression[]> {
+  let items: Item[] = [];
+  if (plan.key) {
+    const { data } = await db.from("user_routines").select("items").eq("user_id", userId).eq("key", plan.key).maybeSingle();
+    items = data?.items ?? [];
+  } else if (plan.activity === "calisthenics") {
+    const { data } = await db.from("exercises").select("id,name,default_sets,default_reps").in("name", CALISTHENICS).is("owner", null);
+    items = (data ?? []).map((e: any) => ({ exerciseId: e.id, name: e.name, sets: e.default_sets, reps: e.default_reps }));
+  }
+  if (!items.length) return [];
+  const since = new Date(Date.parse(`${date}T12:00:00Z`) - 120 * 864e5).toISOString().slice(0, 10);
+  const { data: rows, error } = await db.from("sessions")
+    .select("session_date, session_exercises(exercise_id, exercise:exercises(modality, equipment), sets(reps, weight_kg, feel, is_warmup, is_estimated))")
+    .eq("user_id", userId).gte("session_date", since).lt("session_date", date);
+  if (error) { console.error("proposals_failed", error); return []; }
+  const done = (rows ?? []).flatMap((s: any) => (s.session_exercises ?? []).map((e: any) => ({ date: s.session_date as string, ...e })));
+  return items.flatMap((item) => {
+    const mine = done.filter((e: any) => e.exercise_id === item.exerciseId);
+    const days = new Map<string, WorkDay>();
+    for (const e of mine) for (const s of e.sets ?? []) {
+      if (s.is_warmup || s.is_estimated) continue;
+      const d = days.get(e.date) ?? { date: e.date, sets: [] };
+      d.sets.push({ reps: s.reps, weightKg: Number(s.weight_kg), feel: s.feel }); days.set(e.date, d);
+    }
+    const p = progressionFor({ exerciseId: item.exerciseId, name: item.name, modality: mine[0]?.exercise?.modality, equipment: mine[0]?.exercise?.equipment, sets: item.sets, reps: item.reps, days: [...days.values()] });
+    return p ? [p] : [];
+  });
+}
+
+/** El aviso del entrenamiento de ese día. null = descansa. */
+async function dailyMessage(db: any, pref: Prefs, date: string): Promise<Record<string, string> | null> {
+  const plan = planFor(pref, date);
+  if (!plan) return null;
+  const proposals = await proposalsFor(db, pref.user_id, plan, date).catch(() => []);
+  if (proposals.length) return { title: proposals.length === 1 ? "Tengo una propuesta para hoy" : `Tengo ${proposals.length} propuestas para hoy`, body: proposals[0].message, url: "/?page=proposals", tag: "hoy" };
+  const what = plan.key ? ROUTINES[plan.key]?.toLowerCase() : ACTIVITIES[plan.activity ?? ""];
+  return { title: what ? `Hoy toca ${what}` : "Hoy toca entrenar", body: "Abrí la app y hablá con tu coach.", url: "/", tag: "hoy" };
+}
+
 /** Aviso de prueba: lo pide el usuario desde su perfil y va solo a SUS celulares. Responde qué dijo Apple o Google. */
 async function testPush(req: Request) {
   const publicKey = Deno.env.get("VAPID_PUBLIC_KEY"), privateKey = Deno.env.get("VAPID_PRIVATE_KEY");
@@ -18,13 +76,22 @@ async function testPush(req: Request) {
   if (!user) return json({ error: "unauthorized" }, 401);
   const { data: subs, error } = await db.from("push_subscriptions").select("id,subscription").eq("user_id", user.id);
   if (error) { console.error("test_push_query_failed", error); return json({ error: "query_failed" }, 500); }
+  // ?test=daily manda el aviso del entrenamiento de esa fecha, como si fuera la hora elegida.
+  const params = new URL(req.url).searchParams, date = params.get("date") ?? "";
+  let payload: Record<string, string> = { title: "Los avisos funcionan", body: "Así te voy a avisar cuando termine el descanso.", url: "/", tag: "prueba" };
+  if (params.get("test") === "daily") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return json({ error: "bad_date" }, 400);
+    const { data: pref, error: prefError } = await db.from("user_prefs").select("user_id,plan,activity_habits,training_overrides").eq("user_id", user.id).maybeSingle();
+    if (prefError) { console.error("test_daily_failed", prefError); return json({ error: "query_failed" }, 500); }
+    payload = (pref && await dailyMessage(db, pref, date)) ?? { title: "Hoy descansás", body: "En un día de descanso este aviso no sale. Lo ves porque es una prueba.", url: "/", tag: "hoy" };
+  }
   webpush.setVapidDetails("mailto:soporte@gym-agent.app", publicKey, privateKey);
   const work = (async () => {
     // Unos segundos para que alcance a bloquear la pantalla.
     await new Promise((resolve) => setTimeout(resolve, TEST_DELAY_MS));
     let sent = 0; const failed: number[] = [];
     for (const sub of subs ?? []) {
-      try { await webpush.sendNotification(sub.subscription, JSON.stringify({ title: "Los avisos funcionan", body: "Así te voy a avisar cuando termine el descanso.", url: "/", tag: "prueba" }), { TTL: 120, urgency: "high" }); sent++; }
+      try { await webpush.sendNotification(sub.subscription, JSON.stringify(payload), { TTL: 120, urgency: "high" }); sent++; }
       catch (cause) {
         const status = (cause as { statusCode?: number }).statusCode ?? 0;
         failed.push(status);
@@ -54,12 +121,9 @@ Deno.serve(async (req) => {
   const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const now = new Date();
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(now);
-  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(now).toLowerCase();
-  const dayKey: Record<string, string> = { sun: "sun", mon: "mon", tue: "tue", wed: "wed", thu: "thu", fri: "fri", sat: "sat" };
-  const day = dayKey[weekday];
 
   const [prefsResult, subscriptionsResult] = await Promise.all([
-    db.from("user_prefs").select("user_id,notifications_enabled,notify_time,plan"),
+    db.from("user_prefs").select("user_id,notifications_enabled,notify_time,plan,activity_habits,training_overrides"),
     db.from("push_subscriptions").select("id,user_id,endpoint,subscription"),
   ]);
   if (prefsResult.error || subscriptionsResult.error) {
@@ -110,43 +174,16 @@ Deno.serve(async (req) => {
   };
   if (training?.length && typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(watch());
 
-  /** Qué subir hoy, con las mismas reglas que la app. Sin rutina guardada o sin historial, no propone nada. */
-  const proposalsFor = async (userId: string, key: string): Promise<Progression[]> => {
-    const { data: routine } = await db.from("user_routines").select("items").eq("user_id", userId).eq("key", key).maybeSingle();
-    const items = (routine?.items ?? []) as Array<{ exerciseId: string; name: string; sets: number; reps: number }>;
-    if (!items.length) return [];
-    const since = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(now.getTime() - 120 * 864e5));
-    const { data: rows, error } = await db.from("sessions")
-      .select("session_date, session_exercises(exercise_id, exercise:exercises(modality, equipment), sets(reps, weight_kg, feel, is_warmup, is_estimated))")
-      .eq("user_id", userId).gte("session_date", since).lt("session_date", today);
-    if (error) { console.error("proposals_failed", error); return []; }
-    // deno-lint-ignore no-explicit-any
-    const done = (rows ?? []).flatMap((s: any) => (s.session_exercises ?? []).map((e: any) => ({ date: s.session_date as string, ...e })));
-    return items.flatMap((item) => {
-      const mine = done.filter((e) => e.exercise_id === item.exerciseId);
-      const days = new Map<string, WorkDay>();
-      for (const e of mine) for (const s of e.sets ?? []) {
-        if (s.is_warmup || s.is_estimated) continue;
-        const d = days.get(e.date) ?? { date: e.date, sets: [] };
-        d.sets.push({ reps: s.reps, weightKg: Number(s.weight_kg), feel: s.feel }); days.set(e.date, d);
-      }
-      const p = progressionFor({ exerciseId: item.exerciseId, name: item.name, modality: mine[0]?.exercise?.modality, equipment: mine[0]?.exercise?.equipment, sets: item.sets, reps: item.reps, days: [...days.values()] });
-      return p ? [p] : [];
-    });
-  };
-
   const nowTime = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
   for (const pref of prefsResult.data ?? []) {
-    if (!pref.notifications_enabled || pref.notify_time?.slice(0, 5) !== nowTime || !(pref.plan ?? {})[day]) continue;
+    if (!pref.notifications_enabled || pref.notify_time?.slice(0, 5) !== nowTime || !planFor(pref, today)) continue;
     const { data: claim, error } = await db.from("push_notification_deliveries")
       .insert({ user_id: pref.user_id, delivery_key: `daily:${today}` }).select("id").maybeSingle();
     if (error?.code === "23505") continue;
     if (error) { console.error("daily_push_claim_failed", error); continue; }
     if (!claim || !subsByUser.has(pref.user_id)) continue;
-    const proposals = await proposalsFor(pref.user_id, (pref.plan ?? {})[day]).catch(() => []);
-    await send(pref.user_id, proposals.length
-      ? { title: proposals.length === 1 ? "Tengo una propuesta para hoy" : `Tengo ${proposals.length} propuestas para hoy`, body: proposals[0].message, url: "/?page=proposals", tag: "hoy" }
-      : { title: "Hoy toca entrenar", body: "Tu rutina está lista. Abrí Gym Agent y hablá con tu coach.", url: "/", tag: "hoy" });
+    const message = await dailyMessage(db, pref, today);
+    if (message) await send(pref.user_id, message);
   }
 
   // Gimnasio: mensajes del equipo, recordatorio de turno, "avisame cuando venga" y resumen diario para profes.

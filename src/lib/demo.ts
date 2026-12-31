@@ -54,7 +54,7 @@ const DEMO_MEALS = [
   ["cafe con leche y 2 tostadas", "arroz con atun", "3 porciones de pizza"],
 ];
 /** Una semana de comidas DE EJEMPLO, solo para este usuario y si no tiene comidas anteriores. */
-async function loadDemoMeals(uid: string): Promise<void> {
+export async function loadDemoMeals(uid: string): Promise<void> {
   const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
   const { data: past, error } = await supabase.from("food_meals").select("id").eq("user_id", uid).lt("food_date", ymd(new Date())).limit(1);
   if (error) throw new Error(error.message);

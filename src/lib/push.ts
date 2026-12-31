@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { nowDate } from "@/lib/clock";
 import { ensureAuth } from "@/lib/gym";
 
 const DEVICE_PUSH_KEY = "gym-agent-push-active";
@@ -33,7 +34,7 @@ export function pushProblem(): string | null {
   if (!pushSupported()) return isApple() ? appleProblem(navigator.userAgent, isInstalled())
     : "Este navegador no permite avisos. Abrí la app desde Chrome.";
   if (Notification.permission === "denied") return isApple()
-    ? "Los avisos están bloqueados. Activalos en Ajustes > Notificaciones > Gym Agent."
+    ? "Los avisos están bloqueados. Activalos en Ajustes > Notificaciones > Coach."
     : "Los avisos están bloqueados. Tocá el candado al lado de la dirección y permití las notificaciones.";
   return null;
 }
@@ -41,14 +42,17 @@ export function pushProblem(): string | null {
 /** Qué contarle al usuario según lo que respondió el envío de prueba. */
 export function testPushMessage(result: { devices: number; sent: number; failed: number[] }): string {
   if (!result.devices) return "Este celular no quedó registrado. Apagá y prendé “Avisos en este celular”.";
-  if (result.sent) return "Enviado. Si no lo ves, revisá en Ajustes que Gym Agent tenga permitidas las notificaciones y que no esté activo No molestar.";
+  if (result.sent) return "Enviado. Si no lo ves, revisá en Ajustes que la app tenga permitidas las notificaciones y que no esté activo No molestar.";
   if (result.failed.every((status) => status === 404 || status === 410)) return "El registro de este celular venció. Apagá y prendé “Avisos en este celular”.";
   return `El aviso no salió (error ${result.failed[0]}). Mandame una captura de esto.`;
 }
 
 /** Pide un aviso de verdad, por el mismo camino que el del descanso. */
-export async function sendTestPush(): Promise<string> {
-  const { data, error } = await supabase.functions.invoke("push-worker?test=1", { body: {} });
+export const sendTestPush = () => requestPush("push-worker?test=1");
+/** El aviso del entrenamiento que saldría hoy (o en el día simulado), sin esperar la hora elegida. */
+export const sendProposalPush = () => requestPush(`push-worker?test=daily&date=${nowDate().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" })}`);
+async function requestPush(path: string): Promise<string> {
+  const { data, error } = await supabase.functions.invoke(path, { body: {} });
   if (error) throw new Error("No pude pedir el aviso de prueba. Revisá la conexión y probá de nuevo.");
   return testPushMessage(data as { devices: number; sent: number; failed: number[] });
 }
@@ -81,10 +85,22 @@ export async function enablePushNotifications(): Promise<void> {
   let subscription = await registration.pushManager.getSubscription();
   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(key) as BufferSource });
   const userId = await ensureAuth();
-  const serialized = subscription.toJSON();
-  const { error } = await supabase.from("push_subscriptions").upsert({ user_id: userId, endpoint: subscription.endpoint, subscription: serialized }, { onConflict: "endpoint" });
+  const save = (s: PushSubscription) => supabase.from("push_subscriptions").upsert({ user_id: userId, endpoint: s.endpoint, subscription: s.toJSON() }, { onConflict: "endpoint" });
+  let { error } = await save(subscription);
+  // El celular quedó anotado a nombre de otra cuenta: se pide un registro nuevo para esta.
+  if (error?.code === "42501") {
+    await subscription.unsubscribe();
+    ({ error } = await save(await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(key) as BufferSource })));
+  }
   if (error) throw new Error(error.message);
   try { window.localStorage.setItem(DEVICE_PUSH_KEY, "1"); } catch { /* La suscripción sigue activa aunque el storage local no esté disponible. */ }
+}
+
+/** Al cerrar sesión: esta cuenta deja de avisar en este celular. El permiso queda dado para la próxima. */
+export async function releaseDevicePush(): Promise<void> {
+  if (!pushSupported()) return;
+  const subscription = await (await navigator.serviceWorker.getRegistration("/"))?.pushManager.getSubscription();
+  if (subscription) await supabase.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
 }
 
 export async function disablePushNotifications(): Promise<void> {
