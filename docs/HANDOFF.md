@@ -70,7 +70,7 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
   - 14 valores (`via: "nutritionvalue.org"` en `usda.json`) se leyeron en una página que republica la misma tabla porque la API pública llegó al límite diario; 12 de 12 controles coincidieron. Falta confirmarlos contra la API. La morcilla es de SR Legacy.
   - `near: true` = equivalente más parecido. Los platos de `RECIPES` suman ingredientes; las cantidades son nuestras y conviene que las revise un nutricionista.
   - ARGENFOODS (Univ. de Luján) no se usa: el uso comercial pide permiso escrito.
-  - `src/lib/food-chat.ts`: el chat responde "¿cuántas calorías tiene…?" con la misma tabla. La regla equivalente en `supabase/functions/coach/index.ts` está **sin desplegar**.
+  - `src/lib/food-chat.ts`: el chat responde "¿cuántas calorías tiene…?" con la misma tabla. La regla equivalente en `supabase/functions/coach/index.ts` está desplegada (31/12/2026).
 - **Salidas con mapa** (correr y bici al aire libre): `src/lib/route.ts` (medición, pausa, filtros de GPS), `RouteTracker.tsx`, `RouteMap.tsx` (MapLibre + OpenFreeMap, sin clave), `RouteHistory.tsx`. Se guarda en `sets.route`, que ya existía: sin migración. En curso queda en `localStorage` (`gym-agent-ride`).
   - Límite: es una web, así que con el celular bloqueado o en otra app no mide. Falta probarlo caminando con un celular real.
 - **Pruebas:** `tests/route.test.mjs` y `tests/food.test.mjs`.
