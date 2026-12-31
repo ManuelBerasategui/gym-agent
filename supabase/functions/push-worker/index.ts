@@ -1,6 +1,10 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { progressionFor, type Progression, type WorkDay } from "../_shared/progression.ts";
 
+// Sigue trabajando después de responder: el descanso se avisa en el segundo justo, no en el próximo minuto.
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void } | undefined;
+const LOOP_MS = 56_000, POLL_MS = 3_000;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 Deno.serve(async (req) => {
@@ -20,23 +24,22 @@ Deno.serve(async (req) => {
   const dayKey: Record<string, string> = { sun: "sun", mon: "mon", tue: "tue", wed: "wed", thu: "thu", fri: "fri", sat: "sat" };
   const day = dayKey[weekday];
 
-  const [timersResult, prefsResult, subscriptionsResult] = await Promise.all([
-    db.from("rest_timer_notifications").select("user_id,session_id,due_at").lte("due_at", now.toISOString()),
+  const [prefsResult, subscriptionsResult] = await Promise.all([
     db.from("user_prefs").select("user_id,notifications_enabled,notify_time,plan"),
     db.from("push_subscriptions").select("id,user_id,endpoint,subscription"),
   ]);
-  if (timersResult.error || prefsResult.error || subscriptionsResult.error) {
-    console.error("push_worker_query_failed", timersResult.error, prefsResult.error, subscriptionsResult.error);
+  if (prefsResult.error || subscriptionsResult.error) {
+    console.error("push_worker_query_failed", prefsResult.error, subscriptionsResult.error);
     return json({ error: "query_failed" }, 500);
   }
 
   const subsByUser = new Map<string, Array<{ id: string; endpoint: string; subscription: unknown }>>();
   for (const sub of subscriptionsResult.data ?? []) subsByUser.set(sub.user_id, [...(subsByUser.get(sub.user_id) ?? []), sub]);
   let sent = 0;
-  const send = async (userId: string, payload: Record<string, string>) => {
+  const send = async (userId: string, payload: Record<string, string>, options: Record<string, unknown> = { TTL: 3600 }) => {
     const subs = subsByUser.get(userId) ?? [];
     for (const sub of subs) {
-      try { await webpush.sendNotification(sub.subscription, JSON.stringify(payload), { TTL: 3600 }); sent++; }
+      try { await webpush.sendNotification(sub.subscription, JSON.stringify(payload), options); sent++; }
       catch (error) {
         const status = (error as { statusCode?: number }).statusCode;
         if (status === 404 || status === 410) await db.from("push_subscriptions").delete().eq("id", sub.id);
@@ -45,10 +48,58 @@ Deno.serve(async (req) => {
     }
   };
 
-  for (const timer of timersResult.data ?? []) {
-    await send(timer.user_id, { title: "Descanso terminado", body: "Cuando estés, seguí con tu próxima serie.", url: "/?page=training" });
-    await db.from("rest_timer_notifications").delete().eq("user_id", timer.user_id).eq("session_id", timer.session_id);
-  }
+  let timers = 0;
+  const sendTimers = async () => {
+    const { data, error } = await db.from("rest_timer_notifications").select("user_id,session_id,due_at").lte("due_at", new Date().toISOString());
+    if (error) { console.error("rest_timers_failed", error); return; }
+    for (const timer of data ?? []) {
+      // Se borra antes de avisar: si otra vuelta lo tomó, o el usuario cambió el descanso, no sale dos veces.
+      const { data: taken } = await db.from("rest_timer_notifications").delete()
+        .eq("user_id", timer.user_id).eq("session_id", timer.session_id).eq("due_at", timer.due_at).select("user_id");
+      if (!taken?.length) continue;
+      timers++;
+      // Pasados unos minutos ya no sirve: no se manda tarde.
+      if (Date.now() - new Date(timer.due_at).getTime() < 180_000)
+        await send(timer.user_id, { title: "Descanso terminado", body: "Te toca la próxima serie.", url: "/?page=training", tag: "descanso" }, { TTL: 120, urgency: "high" });
+    }
+  };
+  await sendTimers();
+  // Solo si hay alguien entrenando con avisos activos se queda mirando el reloj hasta la próxima vuelta.
+  const ids = [...subsByUser.keys()];
+  const { data: training } = ids.length ? await db.from("sessions").select("id").in("user_id", ids).eq("status", "active")
+    .gte("started_at", new Date(now.getTime() - 5 * 3600_000).toISOString()).limit(1) : { data: [] };
+  const watch = async () => {
+    while (Date.now() - now.getTime() < LOOP_MS) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      await sendTimers();
+    }
+  };
+  if (training?.length && typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(watch());
+
+  /** Qué subir hoy, con las mismas reglas que la app. Sin rutina guardada o sin historial, no propone nada. */
+  const proposalsFor = async (userId: string, key: string): Promise<Progression[]> => {
+    const { data: routine } = await db.from("user_routines").select("items").eq("user_id", userId).eq("key", key).maybeSingle();
+    const items = (routine?.items ?? []) as Array<{ exerciseId: string; name: string; sets: number; reps: number }>;
+    if (!items.length) return [];
+    const since = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(now.getTime() - 120 * 864e5));
+    const { data: rows, error } = await db.from("sessions")
+      .select("session_date, session_exercises(exercise_id, exercise:exercises(modality, equipment), sets(reps, weight_kg, feel, is_warmup, is_estimated))")
+      .eq("user_id", userId).gte("session_date", since).lt("session_date", today);
+    if (error) { console.error("proposals_failed", error); return []; }
+    // deno-lint-ignore no-explicit-any
+    const done = (rows ?? []).flatMap((s: any) => (s.session_exercises ?? []).map((e: any) => ({ date: s.session_date as string, ...e })));
+    return items.flatMap((item) => {
+      const mine = done.filter((e) => e.exercise_id === item.exerciseId);
+      const days = new Map<string, WorkDay>();
+      for (const e of mine) for (const s of e.sets ?? []) {
+        if (s.is_warmup || s.is_estimated) continue;
+        const d = days.get(e.date) ?? { date: e.date, sets: [] };
+        d.sets.push({ reps: s.reps, weightKg: Number(s.weight_kg), feel: s.feel }); days.set(e.date, d);
+      }
+      const p = progressionFor({ exerciseId: item.exerciseId, name: item.name, modality: mine[0]?.exercise?.modality, equipment: mine[0]?.exercise?.equipment, sets: item.sets, reps: item.reps, days: [...days.values()] });
+      return p ? [p] : [];
+    });
+  };
 
   const nowTime = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
   for (const pref of prefsResult.data ?? []) {
@@ -57,7 +108,11 @@ Deno.serve(async (req) => {
       .insert({ user_id: pref.user_id, delivery_key: `daily:${today}` }).select("id").maybeSingle();
     if (error?.code === "23505") continue;
     if (error) { console.error("daily_push_claim_failed", error); continue; }
-    if (claim) await send(pref.user_id, { title: "Hoy toca entrenar", body: "Tu rutina está lista. Abrí Gym Agent y hablá con tu coach.", url: "/" });
+    if (!claim || !subsByUser.has(pref.user_id)) continue;
+    const proposals = await proposalsFor(pref.user_id, (pref.plan ?? {})[day]).catch(() => []);
+    await send(pref.user_id, proposals.length
+      ? { title: proposals.length === 1 ? "Tengo una propuesta para hoy" : `Tengo ${proposals.length} propuestas para hoy`, body: proposals[0].message, url: "/?page=proposals", tag: "hoy" }
+      : { title: "Hoy toca entrenar", body: "Tu rutina está lista. Abrí Gym Agent y hablá con tu coach.", url: "/", tag: "hoy" });
   }
 
   // Gimnasio: mensajes del equipo, recordatorio de turno, "avisame cuando venga" y resumen diario para profes.
@@ -103,5 +158,5 @@ Deno.serve(async (req) => {
     }
   }
 
-  return json({ sent, timers: timersResult.data?.length ?? 0, date: today });
+  return json({ sent, timers, date: today });
 });

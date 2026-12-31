@@ -13,18 +13,44 @@ export function pushSupported() {
   return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
+const isApple = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+/** Por qué no se pueden activar los avisos acá, en palabras simples. null = se puede. */
+export function pushProblem(): string | null {
+  if (!pushSupported()) return isApple()
+    ? "En iPhone los avisos funcionan solo con la app agregada a la pantalla de inicio. En Safari tocá Compartir, “Agregar a inicio”, abrila desde ese ícono y activá los avisos ahí."
+    : "Este navegador no permite avisos. Abrí la app desde Chrome.";
+  if (Notification.permission === "denied") return isApple()
+    ? "Los avisos están bloqueados. Activalos en Ajustes > Notificaciones > Gym Agent."
+    : "Los avisos están bloqueados. Tocá el candado al lado de la dirección y permití las notificaciones.";
+  return null;
+}
+
+/** El usuario los apagó a propósito: no se vuelven a activar solos. */
+const turnedOff = () => { try { return window.localStorage.getItem(DEVICE_PUSH_KEY) === "0"; } catch { return false; } };
+
+/** Al abrir la app: si ya dio permiso, este celular queda anotado de nuevo sin preguntar. */
+export async function restoreDevicePush(): Promise<boolean> {
+  if (!pushSupported() || Notification.permission !== "granted" || turnedOff()) return false;
+  await enablePushNotifications();
+  return true;
+}
+
 export function hasDevicePush() {
   try { return window.localStorage.getItem(DEVICE_PUSH_KEY) === "1"; } catch { return false; }
 }
 
 export async function enablePushNotifications(): Promise<void> {
-  if (!pushSupported()) throw new Error("Este navegador no permite notificaciones en segundo plano.");
+  const problem = pushProblem();
+  if (problem) throw new Error(problem);
   const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   if (!key) throw new Error("Falta configurar las notificaciones de la app.");
   const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-  if (permission !== "granted") throw new Error("Necesito permiso para mandarte avisos de entrenamiento.");
+  if (permission !== "granted") throw new Error(pushProblem() ?? "Para avisarte necesito que aceptes las notificaciones.");
 
-  const registration = await navigator.serviceWorker.register("/sw.js");
+  await navigator.serviceWorker.register("/sw.js");
+  // Recién instalado todavía no está activo, y suscribirse en ese momento falla.
+  const registration = await navigator.serviceWorker.ready;
   let subscription = await registration.pushManager.getSubscription();
   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(key) as BufferSource });
   const userId = await ensureAuth();
@@ -42,7 +68,7 @@ export async function disablePushNotifications(): Promise<void> {
     await supabase.from("push_subscriptions").delete().eq("endpoint", subscription.endpoint);
     await subscription.unsubscribe();
   }
-  try { window.localStorage.removeItem(DEVICE_PUSH_KEY); } catch { /* sin acción */ }
+  try { window.localStorage.setItem(DEVICE_PUSH_KEY, "0"); } catch { /* sin acción */ }
 }
 
 export async function scheduleRestNotification(sessionId: string, dueAt: number): Promise<void> {
@@ -55,4 +81,11 @@ export async function scheduleRestNotification(sessionId: string, dueAt: number)
 export async function cancelRestNotification(sessionId: string): Promise<void> {
   const { error } = await supabase.from("rest_timer_notifications").delete().eq("session_id", sessionId);
   if (error) console.error("No se pudo cancelar la notificación del descanso", error.message);
+}
+
+/** Aviso en este celular con la app abierta. El del servidor usa el mismo nombre, así no quedan dos. */
+export async function showRestDone(): Promise<void> {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const registration = await navigator.serviceWorker?.getRegistration();
+  await registration?.showNotification("Descanso terminado", { body: "Te toca la próxima serie.", tag: "descanso", icon: "/icon-192.png", data: { url: "/?page=training" } });
 }

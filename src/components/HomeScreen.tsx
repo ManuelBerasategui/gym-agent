@@ -26,10 +26,13 @@ type Props = {
   onTrain: () => void;
   onNavigate: (page: AppPage) => void;
   onRide: (kind: RouteKind) => void;
+  /** Cuántas propuestas de peso o repeticiones hay para hoy. */
+  proposals: number;
+  onProposals: () => void;
 };
 
 /** Pantalla principal: saludo, semana, lo de hoy con un solo botón, últimos entrenamientos y comida. */
-export default function HomeScreen({ boot, session, name, features, busy, onLoadRoutine, onTrain, onNavigate, onRide }: Props) {
+export default function HomeScreen({ boot, session, name, features, busy, onLoadRoutine, onTrain, onNavigate, onRide, proposals, onProposals }: Props) {
   const [proposal, setProposal] = useState<CoachProposal | null>(null);
   const [proposalDone, setProposalDone] = useState("");
   const [deciding, setDeciding] = useState(false);
@@ -90,6 +93,10 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       {today.action && <button className="button button-primary full-button" onClick={today.action.run} disabled={busy}>{today.action.label} <span aria-hidden="true">→</span></button>}
       {today.kicker === "PRIMER PASO" && <button className={css.bringPlan} onClick={() => onNavigate("routine")}>Ya tengo una en Training Center</button>}
     </article>
+
+    {proposals > 0 && <button className={`${css.block} ${css.routineLink}`} onClick={onProposals}>
+      <div><h3>{proposals === 1 ? "Una propuesta para hoy" : `${proposals} propuestas para hoy`}</h3><p>Dónde podés subir un poco, según lo que venís haciendo.</p></div><span aria-hidden="true">›</span>
+    </button>}
 
     <section className={`${css.block} ${route.go}`} aria-label="Salir con mapa">
       <div><h3>Salir con mapa</h3><p>Recorrido, km y velocidad en vivo.</p></div>

@@ -3,13 +3,14 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { sendToCoach } from "@/lib/chat";
 import { currentSessionExercise } from "@/lib/adaptive";
 import { ensureAuth } from "@/lib/gym";
-import { wordsToDigits } from "@/lib/voice";
 import { LockHint, useVoiceNote, VoiceBubble, VoiceStrip } from "./VoiceNote";
 import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
 import { clearConversation, loadConversation, saveConversation } from "@/lib/chat-store";
-import { asksForTimer } from "@/lib/workout-parse";
+import { restRequest } from "@/lib/workout-parse";
+import DayLog from "./DayLog";
+import { RestBar } from "./RestBar";
 import CardioTracker from "./CardioTracker";
 import { routeKindOf } from "@/lib/route";
 import type { RouteKind } from "@/lib/route";
@@ -23,14 +24,18 @@ type Props = {
   onRide?: (kind: RouteKind) => void;
   onViewRoutine?: () => void;
   onFinished?: (reply: string) => void;
-  onRestTimer?: (seconds: number) => void;
+  /** Pone el descanso en la sesión que quedó; 0 lo corta. */
+  onRestTimer?: (seconds: number, session: Session) => void;
+  rest?: { left: number; running: boolean };
+  alertsOn?: boolean;
+  onEnableAlerts?: () => Promise<string | null>;
   initialMessage?: { id: number; text: string };
   onInitialMessageConsumed?: () => void;
   onClose?: () => void;
 };
 
 /** Pantalla "Coach": inicio con sugerencias y chat. Ocupa el alto del contenedor. */
-export default function CoachChat({ boot, session, onSession, onStartTraining, onRide, onViewRoutine, onFinished, onRestTimer, initialMessage, onInitialMessageConsumed, onClose }: Props) {
+export default function CoachChat({ boot, session, onSession, onStartTraining, onRide, onViewRoutine, onFinished, onRestTimer, rest, alertsOn = true, onEnableAlerts, initialMessage, onInitialMessageConsumed, onClose }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [state, setState] = useState<ChatState>(EMPTY_CHAT);
   const [chatReady, setChatReady] = useState(false);
@@ -134,28 +139,25 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     if (busy) return false;
     const version = ++turnVersion.current;
     setResetNotice(false);
-    const normalized = value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (onRestTimer && asksForTimer(value)) {
-      const timed = wordsToDigits(normalized.replace(/(\d+|[a-z]+)\s+minutos?\s+y\s+medio\b/, "$1 y medio minutos"));
-      const clock = timed.match(/\b(\d{1,2}):(\d{2})\b/);
-      const minutes = timed.match(/(\d+(?:[.,]\d+)?)\s*(?:minutos?|mins?|m)\b/);
-      const seconds = timed.match(/(\d+)\s*(?:segundos?|segs?|s)\b/);
-      const duration = clock ? Number(clock[1]) * 60 + Number(clock[2]) : minutes ? Math.round(Number(minutes[1].replace(",", ".")) * 60) : seconds ? Number(seconds[1]) : 0;
-      if (duration >= 5 && duration <= 3600) {
-        onRestTimer(duration);
-        const next = [...messages, { role: "user" as const, text: value }, { role: "agent" as const, text: `Dale, puse ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")} de descanso.` }];
-        setMessages(next); setText(""); persistConversation(next, state); return true;
-      }
+    // El reloj lo maneja la app: la IA no lo puede poner y no tiene que decir que lo puso.
+    const pause = onRestTimer && session ? restRequest(value) : null;
+    const pauseSeconds = pause ? pause.seconds ?? (current?.restSeconds || 90) : 0;
+    const clock = `${Math.floor(pauseSeconds / 60)}:${String(pauseSeconds % 60).padStart(2, "0")}`;
+    if (pause && !pause.rest && session) {
+      onRestTimer!(pauseSeconds, session);
+      const next = [...messages, { role: "user" as const, text: value }, { role: "agent" as const, text: pauseSeconds ? `Dale, ${clock} de descanso. Ya está corriendo.` : "Listo, corté el descanso." }];
+      setMessages(next); setText(""); persistConversation(next, state); return true;
     }
     const next: ChatMessage[] = [...messages, { role: "user", text: value }];
     setMessages(next); setText(""); setBusy(true);
     if (state.asking === "setup_extras") setExtraSelection([]);
     persistConversation(next, state);
     try {
-      const r = await sendToCoach(next, state, { session, brief, currentExerciseId: current?.id, trackedRoute });
+      const r = await sendToCoach(pause ? [...messages, { role: "user", text: pause.rest }] : next, state, { session, brief, currentExerciseId: current?.id, trackedRoute });
       if (version !== turnVersion.current) return true;
       setState(r.state); onSession(r.finished ? null : r.session);
-      const completed = [...next, { role: "agent" as const, text: r.reply }];
+      if (pause && r.session && !r.finished) onRestTimer!(pauseSeconds, r.session);
+      const completed = [...next, { role: "agent" as const, text: pause && !r.finished ? `${r.reply} Puse ${clock} de descanso.` : r.reply }];
       setMessages(completed);
       persistConversation(completed, r.state);
       if (r.finished) { clearConversation(); onFinished?.(r.reply); }
@@ -190,9 +192,11 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   return (
     <div ref={wrap} className={`${css.wrap} ${onClose ? css.embedded : ""}`}>
       {onClose ? <header className={css.embeddedHeader}>
-        <div>{current && <p>{current.exercise.name} · {current.targetSets ? `${current.sets.length} de ${current.targetSets}` : current.sets.length} series</p>}</div>
-        <button type="button" onClick={onClose} aria-label="Cerrar coach">×</button>
-      </header> : null}
+        <div>{current && <p><strong>{current.exercise.name}</strong>{current.targetSets ? `${current.sets.length} de ${current.targetSets}` : current.sets.length} series</p>}</div>
+        <DayLog session={session} />
+        <button type="button" className={css.close} onClick={onClose} aria-label="Cerrar coach">×</button>
+      </header> : session && <div className={css.logRow}><DayLog session={session} /></div>}
+      {rest?.running && session && onRestTimer && onEnableAlerts && <RestBar left={rest.left} alertsOn={alertsOn} onSkip={() => onRestTimer(0, session)} onEnable={onEnableAlerts} />}
       <div ref={scroll} className={css.scroll} aria-live="polite">
         {resetNotice && <p className={css.restoreNote} role="status">Chat reiniciado. Tus rutinas y registros siguen guardados.</p>}
         {!chatReady && <p className={css.restoreNote}>Un segundo…</p>}

@@ -118,8 +118,47 @@ export function mentionsPain(plain: string): boolean {
   return new RegExp(word).test(plain.replace(new RegExp(`\\b(?:no (?:me |tengo |siento |tuve )(?:ya |mas )?(?:ningun[ao]? )?|sin (?:ningun[ao]? )?)${word}`, "g"), ""));
 }
 
+// "descansi", "descanzo": el dictado y el apuro escriben de todo.
+const REST = /\b(?:descan[sz]\w*|timer|temporizador|reloj|cronometro)\b/;
+const REST_ORDER = /\b(?:pon\w*|arranc\w*|inici\w*|activ\w*|empez\w*|marc\w*|dame|tirame)\b/;
+
 /** "Poneme 2 minutos de descanso" pone el reloj; "¿descanso poco con 40 segundos?" es una pregunta para el coach. */
 export function asksForTimer(text: string): boolean {
   const t = plainExercise(text);
-  return /\b(descanso|timer|temporizador|reloj)\b/.test(t) && (!isQuestion(text) || /\b(pon\w*|arranc\w*|inici\w*|activ\w*|empez\w*|marc\w*)\b/.test(t));
+  return REST.test(t) && (!isQuestion(text) || REST_ORDER.test(t));
+}
+
+function restSeconds(text: string): number | null {
+  const plain = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/\bmedio minuto\b/.test(plain)) return 30;
+  if (/(?:^|[^a-z])(?:un )?minuto y medio\b/.test(plain)) return 90;
+  const t = wordsToDigits(plain.replace(/(\d+|[a-z]+)\s+minutos?\s+y\s+medio\b/, "$1 y medio minutos"));
+  const clock = t.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
+  const minutes = t.match(/(\d+(?:[.,]\d+)?)\s*(?:minutos?|mins?|m)\b/), seconds = t.match(/(\d+)\s*(?:segundos?|segs?|s)\b/);
+  if (minutes || seconds) return Math.round(Number(minutes?.[1].replace(",", ".") ?? 0) * 60) + Number(seconds?.[1] ?? 0);
+  // "Descanso 90", "descanso 2": un número suelto y chico son minutos.
+  const bare = t.match(/\b(\d{1,3})\b(?!\s*(?:kg|kilos?|x|por|rep|series?))/);
+  return bare && Number(bare[1]) > 1 ? Number(bare[1]) <= 10 ? Number(bare[1]) * 60 : Number(bare[1]) : null;
+}
+
+export type RestRequest = {
+  /** null: no dijo cuánto, va el descanso del ejercicio. 0: cortar el reloj. */
+  seconds: number | null;
+  /** Lo demás que dijo en la misma frase ("hice 10 con 40"). */
+  rest: string;
+};
+
+/** Pide descansar ahora. null si habla de otra cosa: el día de descanso, una pregunta o algo que ya pasó. */
+export function restRequest(text: string): RestRequest | null {
+  if (!asksForTimer(text) || isAboutPlan(text)) return null;
+  const t = plainExercise(text);
+  if (/\b(?:no (?:voy a |quiero |necesito )?descan[sz]\w*|(?:hoy|dia de|dias de) descan[sz]\w*|ya descan[sz]\w*|descan[sz]\w* (?:hoy|poco|mucho|mal|bien|entre))\b/.test(t)) return null;
+  const clause = /(?:\b(?:y|ahora|voy a|me voy a|vamos a|arranco|arrancame|arranca|empiezo|pone(?:me|le)?|dame|con|el|un|tu|mi|a|de)\s+|\b\d+(?:[.,]\d+)?\s*(?:minutos?|segundos?|min|seg)\s+de\s+)*\b(?:descan[sz][a-záéíóú]*|timer|temporizador|reloj|cron[oó]metro)(?:\d[.,]\d|[^,.;])*?(?=\s+y\s+(?!medio)|\s+(?:ahora|despu[eé]s)\s|[,.;]|$)/i;
+  const rest = reportsExercise(text) ? text.replace(clause, " ").replace(/^[\s,.;]+|[\s,.;]+$/g, "").replace(/\s+/g, " ") : "";
+  if (/\b(?:cort\w*|par[ae]\w*|fren\w*|salte\w*|sac[ao]\w*|deten\w*|cancel\w*|apag\w*|termin\w*)\s+(?:el |la |ya )*(?:descanso|timer|temporizador|reloj|cronometro)\b/.test(t)) return { seconds: 0, rest: "" };
+  const said = restSeconds(rest ? text.match(clause)?.[0] ?? text : text);
+  if (said !== null) return said >= 5 && said <= 3600 ? { seconds: said, rest } : null;
+  const plain = /^(?:(?:bueno|dale|listo|ok|ahora|ya|y|che|coach) )*(?:(?:me )?voy a descan[sz]\w*|vamos a descan[sz]\w*|descan[sz](?:o|i|ando)|(?:me )?tomo un descanso|estoy descan[sz]ando|(?:pon\w*|arranc\w*|inici\w*|activ\w*|empez\w*|empiezo|dame|tirame) (?:el |un |mi )?(?:descanso|timer|temporizador|reloj|cronometro))(?: (?:un (?:toque|poco|rato|cacho|ratito)|ahora|ya|entonces|dale))*$/;
+  return plain.test(t) || (rest && /\bdescan[sz]\w*/.test(t)) ? { seconds: null, rest } : null;
 }

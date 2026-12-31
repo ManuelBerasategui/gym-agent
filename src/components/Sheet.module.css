@@ -1,0 +1,24 @@
+.sheet{width:min(100%,480px);max-width:none;max-height:86dvh;margin:auto auto 0;padding:0;border:0;border-radius:26px 26px 0 0;background:var(--surface,#fff);color:var(--ink,#1c2630);overflow:auto;overscroll-behavior:contain}
+.sheet::backdrop{background:rgba(20,28,40,.45)}
+.body{display:grid;gap:14px;padding:20px 20px calc(22px + env(safe-area-inset-bottom))}
+.body header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.body h2{margin:0;font-size:23px;font-weight:750;line-height:1.2;letter-spacing:-.4px}
+.body header button{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#edf2f5;color:#35434d;font-size:23px}
+.copy{margin:0;color:var(--muted,#647381);font-size:15px;line-height:1.45}
+.exercise{padding-top:14px;border-top:1px solid var(--line,#dfe5e5)}
+.exercise h3{font-weight:700;display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 6px;font-size:17px;line-height:1.3}
+.exercise h3 small{flex:none;color:#0c7a47;font-size:13px;font-weight:700}
+.exercise ol{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.exercise li{display:flex;align-items:baseline;gap:12px;min-height:32px;font-size:16px;font-variant-numeric:tabular-nums}
+.exercise li span{flex:none;width:64px;color:var(--muted,#647381);font-size:14px}
+.exercise p{margin:0 0 4px;color:var(--muted,#647381);font-size:14px;line-height:1.45}
+.total{margin:0;padding-top:14px;border-top:1px solid var(--line,#dfe5e5);font-size:15px;font-weight:700}
+.proposal{display:grid;gap:8px;padding-top:14px;border-top:1px solid var(--line,#dfe5e5)}
+.proposal strong{font-size:17px;line-height:1.35}
+.proposal p{margin:0;color:var(--muted,#647381);font-size:14px;line-height:1.45}
+.proposal button{justify-self:start;min-height:44px;padding:0 18px;border:1px solid #bfe0cd;border-radius:22px;background:#fff;color:#176b45;font-size:15px;font-weight:700}
+.proposal .on{border-color:#e2f8eb;background:#e2f8eb;color:#14713f}
+.actions{display:grid;gap:4px}
+.later{min-height:44px;border:0;background:transparent;color:var(--muted,#647381);font-size:15px;font-weight:650}
+.open{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 14px;border:1px solid #cbe9d8;border-radius:22px;background:#fff;color:#176b45;font-size:14px;font-weight:700;white-space:nowrap}
+.open svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}

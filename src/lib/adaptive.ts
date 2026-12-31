@@ -156,9 +156,21 @@ export function replacementFor(incoming: Exercise, exercises: SessionExercise[],
   })).sort((a, b) => b.samePattern - a.samePattern || b.count - a.count || b.overlap - a.overlap || b.e.position - a.e.position)[0]?.e ?? null;
 }
 
+/** Ejercicios de hoy con al menos una serie, en el orden en que se hicieron. */
+export const doneToday = (session: Session | null) => (session?.exercises ?? []).filter((e) => e.sets.length)
+  .sort((a, b) => a.sets[0].createdAt.localeCompare(b.sets[0].createdAt));
+
 /** La sesión coloca primero el ejercicio elegido por el usuario. */
 export function currentSessionExercise(session: Session | null): SessionExercise | null {
   if (!session) return null;
+  if (isOpenSession(session)) {
+    // Sin rutina armada, el actual es el último que nombró. Completarlo no manda de vuelta al primero:
+    // sigue uno que haya anunciado con sus series y no empezó, o él mismo hasta que diga cuál viene.
+    const list = [...session.exercises].sort((a, b) => a.position - b.position).filter((e) => !e.stoppedEarly || e.sets.length);
+    const front = list[0];
+    if (!front || !isExerciseDone(front)) return front ?? null;
+    return list.find((e) => !e.stoppedEarly && e.targetSets > 0 && !e.sets.length) ?? (front.stoppedEarly || front.exercise.modality === "cardio" ? null : front);
+  }
   return [...session.exercises].sort((a, b) => a.position - b.position)
     .find((e) => !e.stoppedEarly && (e.targetSets === 0 || e.sets.length < e.targetSets)) ?? null;
 }

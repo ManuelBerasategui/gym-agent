@@ -74,3 +74,11 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - **Salidas con mapa** (correr y bici al aire libre): `src/lib/route.ts` (medición, pausa, filtros de GPS), `RouteTracker.tsx`, `RouteMap.tsx` (MapLibre + OpenFreeMap, sin clave), `RouteHistory.tsx`. Se guarda en `sets.route`, que ya existía: sin migración. En curso queda en `localStorage` (`gym-agent-ride`).
   - Límite: es una web, así que con el celular bloqueado o en otra app no mide. Falta probarlo caminando con un celular real.
 - **Pruebas:** `tests/route.test.mjs` y `tests/food.test.mjs`.
+
+## Segunda prueba en el gimnasio: avisos, series y progresión (31/12/2026)
+- **Avisos del descanso:** nunca había quedado un celular anotado (`push_subscriptions` vacía). El botón estaba tapado, se suscribía antes de que el service worker estuviera activo y la app abierta borraba el aviso sin mostrar otro. Ahora se activa desde el reloj, el chat o Perfil (`RestBar.tsx`, `push.ts`), y se vuelve a anotar solo al abrir. `push-worker` queda mirando el reloj ~55 s si hay alguien entrenando con avisos: llega a los pocos segundos. En iPhone hace falta la app en la pantalla de inicio.
+- **"Descansi 2 minutos":** `restRequest` (`workout-parse.ts`). El reloj lo pone siempre la app, nunca la IA.
+- **Sesión abierta:** el ejercicio actual es el último nombrado; completar sus series no vuelve al primero ni termina el día (`currentSessionExercise`, `afterRecording`). Desde el tercer ejercicio pregunta si terminó.
+- **Registro de hoy:** `day-log.ts` + `DayLog.tsx`. Las preguntas sobre lo hecho hoy se contestan con lo guardado, sin IA.
+- **Progresión:** `progression.ts` (reglas puras; copia exacta en `supabase/functions/_shared/`, una prueba controla que sean iguales) y `day-plan.ts`. Se propone subir en UNA serie; el peso ya no sube solo en `getDailyBrief`. Lo aceptado hoy queda en el celular (`gym-agent-day-proposals`), sin cambios de base.
+- **Publicar:** hay que desplegar `coach` y `push-worker`. No hay migraciones. **Falta:** probar los avisos en un iPhone real.

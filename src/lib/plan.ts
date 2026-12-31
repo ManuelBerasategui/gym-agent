@@ -4,6 +4,8 @@ import { ensureAuth, loadSession, loadPrevious } from "@/lib/gym";
 import { getRoutine } from "@/lib/routines";
 import type { DailyBrief, DayKey, ExerciseSuggestion, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
 import { dayPlan, argDate } from "@/lib/schedule-model";
+import { workHistory, type ExerciseHistory } from "@/lib/day-plan";
+import { progressionFor, workingWeight, type Progression } from "@/lib/progression";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -35,7 +37,6 @@ const todayKey = (): DayKey => {
   return DAYS[d.getDay()];
 };
 const kg = (n: number) => String(n).replace(".", ",");
-const step = (w: number) => (w >= 20 ? 2.5 : w >= 8 ? 1 : 0.5);
 
 // ---------- Preferencias ----------
 
@@ -183,6 +184,8 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     const done = (row.sets ?? []).filter((s: any) => !s.is_warmup).length;
     if (done) lastByExercise.set(row.exercise_id, { stopped: row.stopped_early, done, target: row.target_sets });
   }
+  const work = await workHistory(routine.items.map((it) => it.exerciseId)).catch(() => new Map<string, ExerciseHistory>());
+  const proposals: Progression[] = [];
   const suggestions: ExerciseSuggestion[] = routine.items.map((it): ExerciseSuggestion => {
     const prev = history.get(it.exerciseId);
     const last = lastByExercise.get(it.exerciseId);
@@ -198,24 +201,21 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
       return { exerciseName: it.name, lastWeightKg: null, suggestedWeightKg: w,
         text: w ? `${it.name}: ${it.sets}×${it.reps}, arrancá con ${kg(w)} kg.` : `${it.name}: ${it.sets}×${it.reps}. Contame con cuánto peso lo hacés.` };
     }
-    const canRise = prev.reps >= it.reps;
-    const w = canRise ? prev.weightKg + step(prev.weightKg) : prev.weightKg;
-    return {
-      exerciseName: it.name, lastWeightKg: prev.weightKg, suggestedWeightKg: w,
-      text: canRise
-        ? `${it.name}: ¿probás subir ${kg(step(prev.weightKg))} kg? Pasás de ${kg(prev.weightKg)} a ${kg(w)}.`
-        : `${it.name}: repetí ${kg(prev.weightKg)} kg hasta llegar a ${it.reps} repes.`,
-    };
+    // El peso no sube solo: se arranca con el de siempre y la mejora se propone aparte, en una serie.
+    const h = work.get(it.exerciseId), w = workingWeight(h?.days ?? []) ?? prev.weightKg;
+    const p = h ? progressionFor({ ...h, sets: it.sets, reps: it.reps }) : null;
+    if (p) proposals.push(p);
+    return { exerciseName: it.name, lastWeightKg: prev.weightKg, suggestedWeightKg: w,
+      text: p ? `${p.reason} ${p.message}` : `${it.name}: ${it.sets}×${it.reps} con ${kg(w)} kg, como venís haciendo.` };
   });
   const unfinished = suggestions.find((s) => lastByExercise.get(routine.items.find((i) => i.name === s.exerciseName)?.exerciseId ?? "")?.stopped);
-  const rise = suggestions.find((s) => s.lastWeightKg !== null && s.suggestedWeightKg > s.lastWeightKg);
-  const headline = unfinished ? unfinished.text : rise
-    ? `¿Qué te parece si hoy probás subir ${kg(rise.suggestedWeightKg - (rise.lastWeightKg ?? 0))} kg en ${rise.exerciseName}?`
+  const headline = unfinished ? unfinished.text : proposals.length
+    ? `Propuesta para hoy: ${proposals[0].message.charAt(0).toLowerCase()}${proposals[0].message.slice(1)}`
     : "Arrancá cuando quieras y contame cómo te va.";
   return {
     date, templateKey: key, isRestDay: false, title: tpl.title,
     notificationTitle: "¿Vas a entrenar hoy?",
-    notificationBody: `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`, headline, suggestions,
+    notificationBody: proposals.length ? `Hoy toca ${tpl.title.toLowerCase()}. ${proposals[0].message}` : `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí Gym Agent y confirmale al coach.`, headline, suggestions,
   };
 }
 

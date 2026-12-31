@@ -45,8 +45,10 @@ export async function activateExercise(session: Session, incoming: Exercise, pre
   const existing = session.exercises.find((e) => e.exercise.id === incoming.id);
   if (existing) {
     const isFront = session.exercises.every((e) => e.id === existing.id || e.position > existing.position);
-    if (!isFront || existing.stoppedEarly) {
-      const { error } = await supabase.from("session_exercises").update({ position: isFront ? existing.position : front, stopped_early: false }).eq("id", existing.id);
+    // Volver a uno que ya había completado: sigue abierto, sin tope de series.
+    const reopen = isOpenSession(session) && existing.targetSets > 0 && existing.sets.length >= existing.targetSets;
+    if (!isFront || existing.stoppedEarly || reopen) {
+      const { error } = await supabase.from("session_exercises").update({ position: isFront ? existing.position : front, stopped_early: false, ...(reopen ? { target_sets: 0 } : {}) }).eq("id", existing.id);
       if (error) throw new Error(error.message);
       session = await loadSession(session.id);
     }

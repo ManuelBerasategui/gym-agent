@@ -49,15 +49,22 @@
 .embeddedHeader div { min-width:0; }
 .embeddedHeader h2 { margin:0; font-size:17px; line-height:1.3; font-weight:750; }
 .embeddedHeader p { margin:2px 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#647381; }
-.embeddedHeader button { flex:none; width:36px; height:36px; border:0; border-radius:50%; background:#edf2f5; color:#35434d; font-size:23px; cursor:pointer; }
+.embeddedHeader div:first-child { flex:1; }
+.embeddedHeader p strong { display:block; overflow:hidden; text-overflow:ellipsis; color:#1c2630; font-size:15px; line-height:1.3; }
+.logRow { flex:none; display:flex; justify-content:flex-end; padding:8px 14px 0; }
+.embeddedHeader .close { flex:none; width:44px; height:44px; border:0; border-radius:50%; background:#edf2f5; color:#35434d; font-size:23px; cursor:pointer; }
 .embedded .scroll { flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px 12px; }
 .embedded .msg { max-width:92%; line-height:1.45; overflow-wrap:anywhere; white-space:pre-wrap; }
 .embedded .msg { max-width:96%; padding:13px 16px; font-size:17px; line-height:1.48; }
 .embedded .scroll .chips { flex-wrap:wrap; overflow:visible; padding:8px 0; }
 .embedded .scroll .chips button { min-height:44px; white-space:normal; text-align:left; }
-.embedded .bar { flex:none; padding:8px 12px max(10px, env(safe-area-inset-bottom)); border-top:1px solid #dce4e9; background:#fff; }
-.embedded .bar input { height:46px; }
-.embedded .round { width:46px; height:46px; }
+/* Como en WhatsApp: botón redondo y grande, separado del borde y de la barra de inicio del iPhone. */
+.bar { align-items:center; gap:10px; }
+.round { width:58px; height:58px; border-radius:50%; }
+.round svg { width:27px; height:27px; }
+.strip { height:52px; }
+.embedded .bar { flex:none; padding:10px 14px max(18px, calc(env(safe-area-inset-bottom) + 8px)); border-top:1px solid #dce4e9; background:#fff; }
+.embedded .bar input { height:52px; }
 .embedded .holdHint { flex:none; }
 .cardioTracker { display:flex; flex-direction:column; gap:10px; padding:16px; margin:10px 0; border:1px solid #cbe9d8; border-radius:18px; background:#e6f7ed; color:#176b45; }
 .cardioTracker strong { font-size:32px; font-variant-numeric:tabular-nums; line-height:1; }

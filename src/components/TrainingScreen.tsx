@@ -11,6 +11,9 @@ import { routeKindOf } from "@/lib/route";
 import type { RouteKind } from "@/lib/route";
 import routeCss from "./Route.module.css";
 import css from "./TrainingScreen.module.css";
+import DayLog from "./DayLog";
+import { AlertsButton } from "./RestBar";
+import { acceptedSet } from "@/lib/day-plan";
 
 const num = (value: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(value);
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -40,7 +43,8 @@ type Props = {
   onFinish: () => void;
   onRest: (seconds: number, running: boolean) => void;
   onSkipRest: () => void;
-  onEnableAlerts: () => void;
+  /** null si quedaron activados; si no, qué falta. */
+  onEnableAlerts: () => Promise<string | null>;
   /** Correr y bici al aire libre se pueden medir con el mapa. */
   onRide: (kind: RouteKind) => void;
 };
@@ -61,7 +65,8 @@ export default function TrainingScreen(p: Props) {
   // Lo escrito a mano vale para esta serie. Si el coach cambia el objetivo o se anota una serie, se descarta.
   const askWarmup = shouldAskWarmup(session, active), warming = askWarmup && warmingId === active?.id;
   const key = active ? `${warming ? "calor:" : ""}${active.id}:${active.sets.length}:${active.targetReps}:${active.targetWeightKg}` : "";
-  const entry = draft?.key === key ? draft : { key, reps: String(active?.targetReps ?? ""), weight: num(warming ? Math.round((active?.targetWeightKg ?? 0) / 5) * 2.5 : active?.targetWeightKg ?? 0) };
+  const proposed = active && !warming ? acceptedSet(active) : null;
+  const entry = draft?.key === key ? draft : { key, reps: String(proposed?.reps ?? active?.targetReps ?? ""), weight: num(warming ? Math.round((active?.targetWeightKg ?? 0) / 5) * 2.5 : proposed?.weightKg ?? active?.targetWeightKg ?? 0) };
   const change = (patch: Partial<{ reps: string; weight: string }>) => setDraft({ ...entry, ...patch });
 
   const cardio = active?.exercise.modality === "cardio", timed = Boolean(active && isTimed(active.exercise));
@@ -73,6 +78,7 @@ export default function TrainingScreen(p: Props) {
   const clip = active ? exerciseVideo(active.exercise.name) : null;
   const lastSet = session.exercises.flatMap((e) => e.sets).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const askFeel = p.showCoach && rest.started && Boolean(lastSet) && !lastSet?.feel;
+  const reached = open && Boolean(active?.sets.length) && active!.targetSets > 0 && active!.sets.length >= active!.targetSets;
   const kicker = session.title === BUILDING_TITLE ? "ARMANDO TU RUTINA" : open ? "ENTRENAMIENTO LIBRE" : `EJERCICIO ${Math.min(doneCount + 1, counted.length)} DE ${counted.length}`;
 
   return <main className={`phone-app training-screen ${css.screen}`}>
@@ -91,8 +97,10 @@ export default function TrainingScreen(p: Props) {
         {clip && <button className={css.watch} onClick={() => setVideo(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z" /></svg>Ver cómo se hace</button>}</p>
 
       {askWarmup && !warming && <div className={css.warmup}><span>{WARMUP_QUESTION}</span><button disabled={p.busy} onClick={() => setWarmingId(active.id)}>Sí</button><button disabled={p.busy} onClick={() => p.onWarmup(active, null)}>No</button></div>}
-      <div className={css.sets}><span>{warming ? <strong>Entrada en calor</strong> : cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && ` de ${active.targetSets}`}</>}</span>
+      <div className={css.sets}><span>{warming ? <strong>Entrada en calor</strong> : cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && !reached && ` de ${active.targetSets}`}</>}</span>
         {warming ? <small>No cuenta como serie</small> : active.previous && <small>La última vez: {noLoad || timed ? effortLabel(active.exercise, active.previous) : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
+      {proposed?.raised && <p className={css.proposed}>Propuesta de hoy: {proposed.weightKg !== undefined ? `esta serie con ${num(proposed.weightKg)} kg` : `llegar a ${proposed.reps}`}.</p>}
+      {reached && <p className={css.proposed}>Completaste {active.sets.length === 1 ? "la serie" : `las ${active.sets.length} series`}. Sumá otra o decile al coach qué ejercicio sigue.</p>}
       {outdoor && <button className={routeCss.mapButton} disabled={p.busy} onClick={() => p.onRide(outdoor)}>Salir con mapa</button>}
       <div className={css.entry}>
         {!noLoad && <Stepper label={active.exercise.modality === "calisthenics" ? "LASTRE (KG)" : "KILOS"} value={entry.weight} mode="decimal" onChange={(weight) => change({ weight })}
@@ -104,7 +112,7 @@ export default function TrainingScreen(p: Props) {
       </div>
     </section> : <section className={css.empty}>
       <p className="section-kicker">{open ? "ARMANDO TU RUTINA" : "RUTINA COMPLETA"}</p>
-      <h1>{open ? "¿Con qué ejercicio arrancás?" : "Hiciste todo lo de hoy."}</h1>
+      <h1>{open ? sets ? "¿Qué ejercicio sigue?" : "¿Con qué ejercicio arrancás?" : "Hiciste todo lo de hoy."}</h1>
       <p>{open ? "Decíselo al coach. Lo que vayas haciendo queda guardado como tu rutina." : "Podés cerrar el entrenamiento o decirle al coach si vas a sumar algo más."}</p>
     </section>}
 
@@ -119,13 +127,14 @@ export default function TrainingScreen(p: Props) {
           : <button className={css.play} aria-label={rest.left > 0 ? "Reanudar descanso" : "Empezar descanso"} onClick={() => p.onRest(rest.left > 0 ? rest.left : active?.restSeconds ?? 90, true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6z" /></svg></button>}
       </div>
       {askFeel ? <div className={css.ask}><span>¿Cómo salió?</span><button onClick={() => p.onFeel("easy")}>Fácil</button><button onClick={() => p.onFeel("ok")}>Justa</button><button onClick={() => p.onFeel("hard")}>Dura</button></div>
-        : p.tip ? <p className={css.tip} role="status">{p.tip}</p>
-        : !p.alertsOn && <button className={css.alerts} onClick={p.onEnableAlerts}>Avisarme cuando termine el descanso</button>}
+        : p.tip ? <p className={css.tip} role="status">{p.tip}</p> : null}
+      {!p.alertsOn && <AlertsButton onEnable={p.onEnableAlerts} />}
     </section>}
 
-    {counted.length > 0 && <details className="remaining-exercises"><summary>{open ? "Lo que hiciste hoy" : "Ver rutina completa"}</summary>
+    <div className={css.log}><DayLog session={session} /></div>
+    {counted.length > 0 && <details className="remaining-exercises"><summary>{open ? "Cambiar de ejercicio" : "Ver rutina completa"}</summary>
       <div>{counted.map((e, i) => <button key={e.id} className={`${css.row} ${e.id === active?.id ? css.current : ""}`} disabled={p.busy || e.id === active?.id} onClick={() => p.onPick(e)}>
-        <span>{isExerciseDone(e) ? "✓" : i + 1}</span><strong>{e.exercise.name}</strong><small>{e.targetSets ? `${e.sets.length}/${Math.max(e.targetSets, e.sets.length)}` : `${e.sets.length} series`}</small></button>)}</div>
+        <span>{isExerciseDone(e) || (open && e.sets.length > 0 && e.id !== active?.id) ? "✓" : i + 1}</span><strong>{e.exercise.name}</strong><small>{e.targetSets ? `${e.sets.length}/${Math.max(e.targetSets, e.sets.length)}` : `${e.sets.length} series`}</small></button>)}</div>
     </details>}
     {active && sets > 0 && (confirming
       ? <div className={css.finishAsk}><span>¿Cerramos el entrenamiento?</span><button onClick={() => setConfirming(false)}>Seguir</button><button onClick={p.onFinish} disabled={p.busy}>Cerrar</button></div>

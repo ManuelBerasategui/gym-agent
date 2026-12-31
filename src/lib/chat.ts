@@ -11,7 +11,7 @@ import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import { BUILDING_TITLE, countedExercises, currentSessionExercise, fixDictation, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
-import { activateExercise, createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
+import { activateExercise, loadCatalog, createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
 import { foodFactTurn } from "@/lib/food-chat";
 import { isNo, isQuestion, isYes, mentionsPain } from "@/lib/workout-parse";
 import { closeReply, workoutTurn } from "@/lib/workout-turn";
@@ -21,6 +21,8 @@ import { bookingTurn } from "@/lib/booking-chat";
 import { bikeTurn } from "@/lib/bike-chat";
 import type { CardioPoint } from "@/types/gym";
 import type { ScheduledRoutineItem } from "@/types/gym";
+import { answerDayLog } from "@/lib/day-log";
+import { acceptedToday, exerciseTip } from "@/lib/day-plan";
 
 const kg = (n: number) => String(n).replace(".", ",");
 
@@ -687,6 +689,12 @@ async function generalReply(t: string, session: Session | null): Promise<ChatRes
   return null;
 }
 
+/** Si ya cerró el entrenamiento, el registro de hoy sale de la última sesión del día. */
+async function lastSessionToday(): Promise<Session | null> {
+  const { data } = await supabase.from("sessions").select("id").eq("user_id", await ensureAuth()).eq("session_date", argDate()).order("started_at", { ascending: false }).limit(1).maybeSingle();
+  return data ? loadSession(data.id) : null;
+}
+
 /** Lo que la IA necesita saber del momento: qué está haciendo, qué ya hizo y qué quedó preguntado. */
 async function coachContext(state: ChatState, ctx: ChatContext) {
   const { session, brief } = ctx, current = currentSessionExercise(session);
@@ -709,6 +717,8 @@ async function coachContext(state: ChatState, ctx: ChatContext) {
     // La rutina ya es parte de la cuenta: el coach no tiene que pedirla.
     rutinaGuardada: saved.length ? { origen: saved.some((r) => r.items.some((i) => i.gym)) ? "la cargó el gimnasio; ya está en la cuenta, no se la pidas" : "propia; ya está en la cuenta, no se la pidas",
       dias: saved.map((r) => ({ titulo: r.title, dias: r.days.map((d) => DAY_NAMES[d]).join(", ") || "sin día fijo", ejercicios: r.items.map((i) => `${i.name}${i.gym && i.gym.label.toLowerCase() !== i.name.toLowerCase() ? ` (en el gimnasio: ${i.gym.label})` : ""} ${i.sets}x${i.reps}${i.weightKg ? ` ${i.weightKg}kg` : ""}`).join("; ") })) } : null,
+    propuestasQueAcepto: acceptedToday().map((p) => p.message),
+    progresoDelEjercicioActual: (current ? await exerciseTip(current) : "").trim() || null,
     reservas: "Las clases se reservan en Inicio > Reservar o por este chat. La sede ya está asignada en la cuenta. No existe ningún código para unirse.",
   };
 }
@@ -723,6 +733,11 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
   let lastText = fixDictation(messages[messages.length - 1]?.text ?? "");
   const fact = foodFactTurn(lastText);
   if (fact) return { reply: fact, state, session: ctx.session };
+  // Lo que hizo hoy se contesta con lo guardado, serie por serie, sin pasar por la IA.
+  if (/\b(hice|hicimos|llev|vengo|van|met|levant|hech|us[eé]|registr|anot|resumen)/i.test(lastText)) {
+    const said = answerDayLog(lastText, ctx.session ?? await lastSessionToday(), await loadCatalog());
+    if (said) return { reply: said, state, session: ctx.session };
+  }
   const grip = isQuestion(lastText) || (!reportsExercise(lastText) && parseRoutine(lastText).length >= 2) ? null : readGrip(lastText, state, ctx.session);
   if (grip && "ask" in grip) return { reply: grip.ask, state: grip.state, session: ctx.session };
   if (grip) {
@@ -757,8 +772,12 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
     let session = await findTodaySession();
     // Si la IA sumó un ejercicio pero lo dejó al final de la lista, pasa a ser el actual: es el que va a hacer.
     const added = session?.exercises.filter((e) => !e.sets.length && !ctx.session?.exercises.some((x) => x.id === e.id)) ?? [];
+    // Sin que él diga cuántas series va a hacer, no se le inventa un "1 de 3".
+    if (session && isOpenSession(session) && added.length === 1 && added[0].targetSets > 0 && added[0].exercise.modality !== "cardio" && !/\bseries?\b/i.test(lastText)) {
+      await supabase.from("session_exercises").update({ target_sets: 0 }).eq("id", added[0].id);
+      session = await loadSession(session.id);
+    }
     if (session && ctx.session?.id === session.id && added.length === 1 && currentSessionExercise(session)?.id !== added[0].id) {
-      if (isOpenSession(session)) await supabase.from("session_exercises").update({ target_sets: 0 }).eq("id", added[0].id);
       session = (await activateExercise(session, added[0].exercise)).session;
     }
     const now = currentSessionExercise(session);

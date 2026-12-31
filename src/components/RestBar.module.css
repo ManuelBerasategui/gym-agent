@@ -1,0 +1,8 @@
+.bar{flex:none;padding:8px 14px;background:#e2f8eb;color:#14513a}
+.bar>div:first-child{display:flex;align-items:center;gap:10px}
+.bar span{font-size:14px;font-weight:650}
+.bar strong{flex:1;color:#0c7a47;font-size:24px;line-height:1.2;font-variant-numeric:tabular-nums}
+.bar>div:first-child button{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:#fff;color:#0c7a47;font-size:14px;font-weight:700}
+.alerts{display:flex;align-items:center;gap:12px;margin-top:8px;padding-top:8px;border-top:1px solid #0000000f}
+.alerts p{flex:1;margin:0;color:#315b46;font-size:14px;line-height:1.4}
+.alerts button{flex:none;min-height:44px;padding:0 14px;border:1px solid #bfe0cd;border-radius:22px;background:#fff;color:#176b45;font-size:14px;font-weight:700}
