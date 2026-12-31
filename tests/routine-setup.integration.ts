@@ -30,7 +30,7 @@ async function run() {
     const prefs = await getPrefs();
     const daysWithFull = Object.entries(prefs.plan).filter(([, key]) => key === "full").map(([day]) => day);
     assert.equal(daysWithFull.length, 3);
-    const extraNames = Object.values(prefs.trainingExtraItems).flat().map((item) => item.name);
+    const extraNames = Object.values(prefs.trainingExtraItems).flat().map((item) => item!.name);
     assert.ok(extraNames.includes("Correr"));
     assert.ok(extraNames.includes("Flexiones de brazos"));
     // Los extras caen en días fijos de la semana: se controla el plan, no el día en que corre la prueba.

@@ -5,7 +5,7 @@ export const plainExercise = (s: string) => s.toLowerCase().normalize("NFD").rep
 /** Incluye el presente coloquial de «recién termino» y las formas del dictado. */
 export function reportsExercise(text: string): boolean {
   const t = plainExercise(text);
-  return /\b(hice|termine|complete|acabe|meti|levante|llevo|corri|camine|pedalee|nade|ya fueron|acabo de hacer|acabo de terminar)\b/.test(t)
+  return /\b(hice|termine|complete|acabe|meti|levante|llevo|corri|camine|pedalee|nade|trote|salte|reme|aguante|ya fueron|acabo de hacer|acabo de terminar)\b/.test(t)
     || /\b(recien|ya)\s+(?:lo\s+)?(?:termino|hago|completo|acabo)\b/.test(t)
     || /\b(?:entre|entr[eé])\s+en\s+calor\b|\bentrada en calor\b|\bcalentamiento\b|\bserie de aproximacion\b/.test(t);
 }
@@ -26,7 +26,13 @@ type Ranked = { exercise: Exercise; score: number; phrase: string; ownName: bool
 const SPOKEN: Record<string, string[]> = {
   "elevaciones laterales": ["vuelos laterales", "vuelo lateral", "elevacion lateral", "laterales", "vuelos"],
   "press banca": ["press plano", "banco plano", "press de banca", "pecho plano", "banca"],
-  "press militar": ["militar"], "sentadilla": ["squat", "sentadillas"], "correr": ["corri", "trote", "running"],
+  "press militar": ["militar"], "sentadilla": ["squat", "sentadillas"], "correr": ["corri", "corriendo", "trote", "running", "corri en la cinta", "corri en cinta", "correr en la cinta", "correr en cinta", "trote en la cinta"],
+  "caminata en cinta": ["cinta", "camine en la cinta", "camine en cinta", "caminar en la cinta", "caminata en la cinta", "caminadora"],
+  "natacion": ["nade", "natacion"], "eliptica": ["eliptico"], "remo ergometro": ["ergometro", "reme"],
+  "cuerda": ["salte la soga", "salte soga", "salte la cuerda", "saltar soga", "saltar la cuerda", "salto de soga", "minutos de soga", "de soga"],
+  "extension de triceps con cuerda": ["triceps con cuerda", "triceps con soga", "triceps en polea con cuerda", "triceps en polea con soga"],
+  "flexiones de brazos": ["flexion", "flexion de brazos", "lagartija"], "dominadas": ["dominada"], "plancha": ["planchas"],
+  "crunch abdominal": ["abdominales", "abdominal", "crunches"], "mountain climbers": ["escalador"], "fondos en paralelas": ["paralelas"],
   "jalon al pecho": ["jalon"], "press inclinado con mancuernas": ["inclinado con mancuernas"],
   "press inclinado con barra": ["inclinado con barra"], "triceps en polea": ["triceps polea", "polea de triceps"],
   "curl de biceps": ["curl biceps"], "press frances": ["frances"], "hip thrust": ["hip trust"],

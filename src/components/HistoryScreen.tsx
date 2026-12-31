@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { getHistoryOverview, musclesOf } from "@/lib/agent";
+import { nowDate } from "@/lib/clock";
+import { Fragment, useEffect, useState } from "react";
+import { dayStats } from "@/lib/effort";
+import { dayMuscles, getHistoryOverview } from "@/lib/agent";
 import { getFoodDiary, getFoodHistory } from "@/lib/food";
 import type { HistoryOverview } from "@/types/gym";
 import ExerciseProgress from "./ExerciseProgress";
@@ -27,7 +29,7 @@ export default function HistoryScreen({ showFood }: { showFood: boolean }) {
       if (!alive) return;
       const byDate = new Map(past.map((d) => [d.date, d]));
       setFood(Array.from({ length: 7 }, (_, i) => {
-        const date = ymd(new Date(Date.now() - (6 - i) * 86400000));
+        const date = ymd(new Date(nowDate().getTime() - (6 - i) * 86400000));
         if (i === 6) return { date, kcal: today.reduce((t, e) => t + e.nutrients.caloriesKcal, 0), protein: today.reduce((t, e) => t + e.nutrients.proteinG, 0) };
         const d = byDate.get(date);
         return { date, kcal: d?.caloriesKcal ?? 0, protein: d?.proteinG ?? 0 };
@@ -46,6 +48,7 @@ export default function HistoryScreen({ showFood }: { showFood: boolean }) {
   const avgKcal = foodDays.length ? foodDays.reduce((t, d) => t + d.kcal, 0) / foodDays.length : 0;
   const avgProtein = foodDays.length ? foodDays.reduce((t, d) => t + d.protein, 0) / foodDays.length : 0;
   const thisWeekKg = data.weeks[7].volumeKg, lastWeekKg = data.weeks[6].volumeKg;
+  const thisWeekActive = data.days.filter((d) => d.date >= data.weekStart).reduce((t, d) => t + (d.cardioSeconds ?? 0), 0);
   const trend = lastWeekKg ? Math.round(((thisWeekKg - lastWeekKg) / lastWeekKg) * 100) : null;
 
   return <section className={css.history}>
@@ -55,14 +58,15 @@ export default function HistoryScreen({ showFood }: { showFood: boolean }) {
     </header>
 
     <div className={css.stats}>
-      <div><strong>{data.weekDone}<small>/{data.weekPlanned}</small></strong><span>esta semana</span></div>
+      <div><strong>{data.weekDone}{data.weekPlanned > 0 && <small>/{data.weekPlanned}</small>}</strong><span>esta semana</span></div>
       <div><strong>{data.streakDays}</strong><span>{data.streakDays === 1 ? "día seguido" : "días seguidos"}</span></div>
-      <div><strong>{fmt(thisWeekKg / 1000)}<small> t</small></strong><span>{trend === null ? "movidas" : `${trend >= 0 ? "+" : ""}${trend}% vs. anterior`}</span></div>
+      {thisWeekKg || !thisWeekActive ? <div><strong>{fmt(thisWeekKg / 1000)}<small> t</small></strong><span>{trend === null ? "movidas" : `${trend >= 0 ? "+" : ""}${trend}% vs. anterior`}</span></div>
+        : <div><strong>{fmt(thisWeekActive / 60)}<small> min</small></strong><span>de cardio</span></div>}
     </div>
 
     {data.days.length > 0 && <>
       <section className={css.block}>
-        <div className={css.blockHead}><h3>Entrenamientos por semana</h3><small>Meta: {data.weekPlanned}</small></div>
+        <div className={css.blockHead}><h3>Entrenamientos por semana</h3>{data.weekPlanned > 0 && <small>Meta: {data.weekPlanned}</small>}</div>
         <div className={css.bars} role="img" aria-label={`Entrenamientos de las últimas 8 semanas: ${data.weeks.map((w) => w.sessions).join(", ")}`}>
           {data.weekPlanned > 0 && <i className={css.goalLine} style={{ bottom: `${(data.weekPlanned / maxSessions) * 100}%` }} />}
           {data.weeks.map((w, i) => <div key={i} className={css.barCol}>
@@ -96,8 +100,8 @@ export default function HistoryScreen({ showFood }: { showFood: boolean }) {
       <div className={css.blockHead}><h3>Día por día</h3></div>
       {(showAll ? data.days : data.days.slice(0, 5)).map((d) => <div className={css.recentRow} key={d.date}>
         <span className={css.recentDate}>{dayName(d.date, { weekday: "short", day: "numeric", month: "short" })}</span>
-        <div><strong>{d.title}</strong><span className={css.chips}>{musclesOf(d.title).map((m) => <em key={m}>{m}</em>)}</span></div>
-        <small>{d.sets} series<br />{fmt(d.volumeKg)} kg</small>
+        <div><strong>{d.title}</strong><span className={css.chips}>{dayMuscles(d).map((m) => <em key={m}>{m}</em>)}</span></div>
+        <small>{dayStats(d).map((line) => <Fragment key={line}>{line}<br /></Fragment>)}</small>
       </div>)}
       {data.days.length > 5 && <button className={css.more} onClick={() => setShowAll((v) => !v)}>{showAll ? "Ver menos" : `Ver los ${data.days.length}`}</button>}
     </section>}

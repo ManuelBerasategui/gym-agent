@@ -1,3 +1,4 @@
+import { foodDay, nowDate } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
 import { wordsToDigits } from "@/lib/voice";
@@ -84,7 +85,7 @@ export function estimateMeal(description: string): FoodMealDraft {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+const today = () => nowDate().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 
 export async function getFoodDiary(date = today()): Promise<FoodDiaryEntry[]> {
   const uid = await ensureAuth();
@@ -100,7 +101,7 @@ export async function getFoodDiary(date = today()): Promise<FoodDiaryEntry[]> {
 /** Totales por día de los días anteriores a hoy, del más nuevo al más viejo. */
 export async function getFoodHistory(days = 14): Promise<FoodHistoryDay[]> {
   const uid = await ensureAuth();
-  const since = new Date(Date.now() - days * 86400000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  const since = new Date(nowDate().getTime() - days * 86400000).toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
   const { data, error } = await supabase.from("food_meals").select("food_date, name, calories_kcal, protein_g, carbohydrates_g, fat_g")
     .eq("user_id", uid).gte("food_date", since).lt("food_date", today()).order("food_date", { ascending: false }).order("created_at");
   if (error) throw new Error("No pudimos cargar tus comidas anteriores.");
@@ -121,7 +122,7 @@ export async function saveFoodMeal(photo: File | null, draft: FoodMealDraft): Pr
     const { error } = await supabase.storage.from("food-photos").upload(path, photo, { contentType: photo.type });
     if (error) throw new Error("No pudimos subir la foto. Probá con otra o guardá la comida sin foto.");
   }
-  const { error } = await supabase.from("food_meals").insert({ name: draft.name, items: draft.items, photo_path: path, calories_kcal: draft.nutrients.caloriesKcal,
+  const { error } = await supabase.from("food_meals").insert({ ...foodDay(), name: draft.name, items: draft.items, photo_path: path, calories_kcal: draft.nutrients.caloriesKcal,
     protein_g: draft.nutrients.proteinG, carbohydrates_g: draft.nutrients.carbohydratesG, fat_g: draft.nutrients.fatG });
   if (error) {
     if (path) await supabase.storage.from("food-photos").remove([path]);

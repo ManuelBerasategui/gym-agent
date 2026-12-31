@@ -1,6 +1,3 @@
-import { supabase } from "@/lib/supabase";
-import { ensureAuth } from "@/lib/gym";
-import { forgetCatalog, loadCatalog } from "@/lib/adaptive-session";
 import { isOpenSession } from "@/lib/adaptive";
 import { EMPTY_CHAT, type ChatState, type Session } from "@/types/gym";
 
@@ -36,14 +33,4 @@ export function readGrip(text: string, state: ChatState, session: Session | null
   const known = session?.exercises.filter((e) => [INVERTED, NEUTRAL].includes(e.exercise.name) && (e.sets.length || !isOpenSession(session))) ?? [];
   if (known.length === 1) return { text: rename(text, known[0].exercise.name) };
   return { ask: "¿Cómo lo agarrás: con las palmas hacia vos o enfrentadas?", state: { ...EMPTY_CHAT, asking: "grip_confirm", gripText: text } };
-}
-
-/** El invertido no está en el catálogo común: la primera vez se crea como ejercicio propio. */
-export async function ensureInverted(): Promise<void> {
-  if ((await loadCatalog()).some((e) => e.name === INVERTED)) return;
-  const { error } = await supabase.from("exercises").insert({ name: INVERTED, owner: await ensureAuth(), muscle_group: "Espalda", swap_group: "espalda_vertical",
-    default_sets: 3, default_reps: 10, default_weight_kg: 30, rest_seconds: 75, modality: "weights", equipment: "cable",
-    aliases: ["jalon invertido", "jalon supino", "jalon al reves", "jalon al pecho agarre supino"] });
-  if (error && error.code !== "23505") throw new Error(error.message);
-  forgetCatalog();
 }

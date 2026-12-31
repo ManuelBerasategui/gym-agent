@@ -76,15 +76,15 @@ export async function bikeTurn(text: string, state: ChatState, ctx: Context): Pr
     await supabase.from("sessions").update({ title: name }).eq("id", session.id);
   }
   const distance = draft.distanceKm === undefined ? "" : ", " + String(draft.distanceKm).replace(".", ",") + " km";
-  const remainingGym = session.exercises.some(e => e.exercise.muscleGroup !== "Cardio" && !e.stoppedEarly && e.sets.length < e.targetSets);
+  const remainingGym = session.exercises.some(e => e.id !== resolved.exercise.id && (e.sets.length || (!e.stoppedEarly && e.sets.length < e.targetSets)));
   const startedAt = draft.startedAt ?? Date.now() - draft.durationSeconds * 1000;
-  const when = new Date(startedAt).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit" });
-  const day = dayOf(argDate(new Date(startedAt)));
+  const when = new Date(startedAt).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const day = dayOf(argDate());
   const repeatActivity = draft.variant === "outdoor" ? "bike_outdoor" : "bike_fixed";
   if (!remainingGym) {
     return { reply: "Anoté " + name.toLowerCase() + ": " + durationLabel(draft.durationSeconds) + distance +
-    ". ¿Vas a salir en bici todos los " + DAY_NAMES[day] + " a las " + when + "?",
+    (draft.variant === "outdoor" ? ". ¿Vas a salir en bici todos los " : ". ¿Vas a hacer bici fija todos los ") + DAY_NAMES[day] + " a las " + when + "?",
     state: { ...EMPTY_CHAT, asking: "bike_repeat", bikeRepeat: { day, time: when, activity: repeatActivity } }, session };
   }
-  return { reply: "Anoté " + name.toLowerCase() + ": " + durationLabel(draft.durationSeconds) + distance + ". Seguí con el gimnasio cuando quieras.", state: EMPTY_CHAT, session };
+  return { reply: "Anoté " + name.toLowerCase() + ": " + durationLabel(draft.durationSeconds) + distance + ". Seguimos cuando quieras.", state: EMPTY_CHAT, session };
 }

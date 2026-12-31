@@ -1,3 +1,4 @@
+import { nowDate } from "@/lib/clock";
 import { argDate, dayOf, shiftDate } from "@/lib/schedule-model";
 
 /**
@@ -69,7 +70,7 @@ function build(sede: Sede, date: string, type: ClassKey, minutes: number, ids: s
 /** La sede del socio. En el gimnasio real la cargan con el primer pago; acá sale al azar y queda fija. */
 export const mySede = (): Sede => load().sede;
 
-export function classesOn(sede: Sede, date: string, now = new Date()): GymClass[] {
+export function classesOn(sede: Sede, date: string, now = nowDate()): GymClass[] {
   const { ids } = load();
   return CLASS_TYPES.flatMap((t) => timesOf(t.key, date).map((m) => build(sede, date, t.key, m, ids)))
     .filter((c) => Date.parse(c.startsAt) + LATE > now.getTime())
@@ -83,13 +84,13 @@ function byId(id: string, ids: string[]): GymClass | null {
 }
 
 /** Mis reservas, de la más próxima a la más lejana. */
-export function myClasses(now = new Date()): GymClass[] {
+export function myClasses(now = nowDate()): GymClass[] {
   const { ids } = load();
   return ids.map((id) => byId(id, ids)).filter((c): c is GymClass => c !== null && Date.parse(c.startsAt) + 60 * MINUTE > now.getTime())
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 
-export function bookClass(id: string, now = new Date()): GymClass {
+export function bookClass(id: string, now = nowDate()): GymClass {
   const saved = load(), c = byId(id, saved.ids);
   if (!c || Date.parse(c.startsAt) + LATE <= now.getTime()) throw new Error("Esa clase ya no está disponible.");
   if (c.date > shiftDate(argDate(now), BOOKING_DAYS)) throw new Error(`Se puede reservar hasta ${BOOKING_DAYS} días antes.`);
@@ -101,7 +102,7 @@ export function bookClass(id: string, now = new Date()): GymClass {
   return byId(id, load().ids)!;
 }
 
-export function cancelClass(id: string, now = new Date()) {
+export function cancelClass(id: string, now = nowDate()) {
   const saved = load(), c = byId(id, saved.ids);
   if (!c?.mine || Date.parse(c.startsAt) <= now.getTime()) throw new Error("Esa reserva ya no se puede cancelar.");
   save({ ...saved, ids: saved.ids.filter((x) => x !== id) });

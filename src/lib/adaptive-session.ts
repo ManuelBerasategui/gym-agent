@@ -1,3 +1,4 @@
+import { sessionDay } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadPrevious, loadSession } from "@/lib/gym";
 import { isOpenSession, matchCatalog, replacementFor } from "@/lib/adaptive";
@@ -26,7 +27,7 @@ export async function findReportedExercise(text: string): Promise<Exercise | nul
 /** Sesión de hoy sin lista cerrada de ejercicios. */
 export async function createOpenSession(title: string): Promise<Session> {
   const uid = await ensureAuth();
-  const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title }).select("id").single();
+  const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title, ...sessionDay() }).select("id").single();
   if (error || !data) throw new Error(error?.message ?? "No pude iniciar el entrenamiento.");
   return loadSession(data.id);
 }
@@ -102,13 +103,14 @@ export async function resolvePerformed(text: string, session: Session | null, pr
   return activateExercise(session ?? await createOpenSession("Entrenamiento libre"), incoming, preferred);
 }
 
-export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean; warmup?: boolean } = {}): Promise<Session> {
+export async function recordPerformed(session: Session, exercise: SessionExercise, sets: number, reps: number, weightKg: number, options: { repsPerSet?: number[]; estimated?: boolean; warmup?: boolean; durationSeconds?: number; distanceKm?: number } = {}): Promise<Session> {
   const uid = await ensureAuth();
   const base = exercise.sets.length;
   const { error } = await supabase.from("sets").insert(Array.from({ length: sets }, (_, i) => ({
     user_id: uid, session_exercise_id: exercise.id, set_number: base + i + 1, reps: options.repsPerSet?.[i] ?? reps,
     is_estimated: options.estimated ?? false, is_warmup: options.warmup ?? false,
-    weight_kg: exercise.exercise.modality === "calisthenics" || exercise.exercise.modality === "cardio" ? 0 : weightKg,
+    weight_kg: exercise.exercise.modality === "cardio" ? 0 : weightKg,
+    ...(options.durationSeconds ? { duration_seconds: options.durationSeconds } : {}), ...(options.distanceKm ? { distance_km: options.distanceKm } : {}),
   })));
   if (error) throw new Error(error.message);
   const { error: updateError } = await supabase.from("session_exercises").update({

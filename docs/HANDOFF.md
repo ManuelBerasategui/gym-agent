@@ -58,3 +58,8 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - Si la IA suma un ejercicio y lo deja al final de la lista, `sendToCoach` lo pone como actual.
 - Chat sobre el entrenamiento: la página de atrás queda fija y el panel sigue `visualViewport`. Falta confirmarlo en un iPhone real.
 - `supabase/functions/coach/index.ts`: `swap_exercise` deja el ejercicio nuevo como actual. **Sin desplegar**, requiere OK del dueño; la app ya lo compensa.
+
+- [ ] (claude → codex) **Días, calistenia, cardio y audio (31/12).**
+  - Armar otro día sin tocar hoy: `src/lib/plan-day.ts`. Medición en segundos, minutos, km y lastre: `src/lib/effort.ts`.
+  - Audio del coach: `src/lib/recorder.ts`, `src/components/VoiceNote.tsx`, `public/grabador.js` y la función `transcribe` (Gemini). Si `transcribe` no responde, se usa el dictado del navegador.
+  - Simular otro día: `?dia=1` muestra la barra y `?dia=0` la saca. La fecha de la app sale siempre de `src/lib/clock.ts`; no usar `new Date()` para "hoy".

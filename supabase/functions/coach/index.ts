@@ -40,7 +40,7 @@ const TOOLS = [
   tool("add_exercise_to_session", "Agrega un ejercicio a la sesión activa de hoy y conserva todo lo que ya está cargado. Usar cuando pide sumar un ejercicio o anuncia que va a empezar uno que no está. No registra series hechas.", {
     exercise: str, sets: num, reps: num, weight_kg: num }, ["exercise"]),
   tool("log_sets", "Registra series hechas. Llamar SOLO cuando el usuario ya dijo peso y repeticiones.", {
-    exercise: str, sets: { type: "array", items: { type: "object", properties: { reps: num, weight_kg: num }, required: ["reps", "weight_kg"] } },
+    exercise: str, sets: { type: "array", items: { type: "object", properties: { reps: num, weight_kg: num, distance_km: num }, required: ["reps", "weight_kg"] } },
     feel: { type: "string", enum: ["easy", "ok", "hard"] }, next_weight_kg: num, next_reps: num, is_warmup: { type: "boolean" } }, ["exercise", "sets"]),
   tool("swap_exercise", "Cambia un ejercicio de hoy por otro del catálogo.", { from: str, to: str }, ["from", "to"]),
   tool("undo_last_set", "Borra la última serie registrada hoy.", {}),
@@ -66,14 +66,17 @@ Deno.serve(async (req) => {
     const { data: { user } } = await db.auth.getUser();
     if (!user) return json({ error: "unauthorized" }, 401);
     const body = await req.json();
-    const history = (Array.isArray(body.messages) ? body.messages : []).slice(-24)
+    const history = (Array.isArray(body.messages) ? body.messages : Array.isArray(body.turns) ? body.turns : []).slice(-24)
       .map((m: any) => ({ role: m.role === "user" ? "user" : "assistant", content: String(m.text ?? "").slice(0, 2000) }));
     if (history.at(-1)?.role !== "user") return json({ error: "bad_request" }, 400);
 
     // Lo manda la app: qué está en pantalla. Se usa como dato, con tamaño acotado; lo guardado se lee de la base.
     const screen = body.context && typeof body.context === "object" ? JSON.stringify(body.context).slice(0, 6000) : "sin datos";
 
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+    // Modo de prueba de la app: el usuario simula otro día. Solo afecta sus propios datos.
+    const simulated = Array.isArray(body.turns) && /^\d{4}-\d{2}-\d{2}$/.test(String(body.day)) && !Number.isNaN(Date.parse(body.day)) ? String(body.day) : null;
+    if (body.turns && !simulated) return json({ error: "bad_request" }, 400);
+    const today = simulated ?? new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
     const must = <T>(r: { data: T; error: any }) => { if (r.error) throw new Error(r.error.message); return r.data; };
     const getSession = async (): Promise<any> => must(await db.from("sessions").select("id,title,session_exercises(*,exercise:exercises(*),sets(*))")
       .eq("status", "active").eq("session_date", today).order("started_at", { ascending: false }).limit(1).maybeSingle());
@@ -103,7 +106,7 @@ Deno.serve(async (req) => {
       return ex;
     };
     const lastWeight = (name: string) => { const r = recent.find((x) => x.session_exercises?.exercise?.name === name); return r ? Number(r.weight_kg) : null; };
-    const ensure = async (title: string) => (await getSession()) ?? { ...must(await db.from("sessions").insert({ user_id: user.id, title }).select().single()) as any, session_exercises: [] };
+    const ensure = async (title: string) => (await getSession()) ?? { ...must(await db.from("sessions").insert({ user_id: user.id, title, ...(simulated ? { session_date: simulated } : {}) }).select().single()) as any, session_exercises: [] };
     // Mientras se arma la rutina entrenando no hay una cantidad fija de series.
     const isOpen = (s: any) => ["Armando mi rutina", "Entrenamiento libre"].includes(s?.title);
     const row = (s: any, ex: any, position: number, o: any = {}) => ({ session_id: s.id, user_id: user.id, exercise_id: ex.id, position,
@@ -126,6 +129,7 @@ Deno.serve(async (req) => {
     const slotsOf = async (gym: string, date: string): Promise<any[]> => must(await db.rpc("gym_slots", { p_gym: gym, p_date: date })) as any[];
     const booked = async (): Promise<any[]> => must(await db.from("gym_reservations").select("id,starts_at").eq("user_id", user.id).eq("status", "booked").gt("starts_at", new Date().toISOString()).order("starts_at")) as any[];
 
+    const noSimulated = () => { if (simulated) throw new Error("En el día de prueba no se tocan los turnos reales del gimnasio."); };
     const readOnly = new Set(["gym_agenda"]);
     let changed = false, finished = false;
     const actions: Record<string, (a: any) => Promise<unknown>> = {
@@ -160,8 +164,8 @@ Deno.serve(async (req) => {
         if (!a.sets.length || a.sets.some((x: any) => !(x.reps >= 1 && x.reps <= 1000) || !(x.weight_kg >= 0 && x.weight_kg <= 1000))) throw new Error("Repeticiones o peso fuera de rango. Preguntale al usuario.");
         const warmup = a.is_warmup === true;
         const base = se.sets.filter((x: any) => !x.is_warmup).length;
-        const noExternalLoad = ex.modality === "calisthenics" || ex.modality === "cardio";
-        must(await db.from("sets").insert(a.sets.slice(0, 10).map((x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: warmup ? base : base + i + 1, reps: Math.round(x.reps), weight_kg: noExternalLoad ? 0 : x.weight_kg, feel: warmup ? null : a.feel ?? null, is_warmup: warmup }))));
+        const noExternalLoad = ex.modality === "cardio";
+        must(await db.from("sets").insert(a.sets.slice(0, 10).map((x: any, i: number) => ({ session_exercise_id: se.id, user_id: user.id, set_number: warmup ? base : base + i + 1, reps: Math.round(x.reps), weight_kg: noExternalLoad ? 0 : x.weight_kg, ...(noExternalLoad ? { duration_seconds: Math.round(x.reps * 60), distance_km: x.distance_km > 0 && x.distance_km <= 1000 ? x.distance_km : null } : {}), feel: warmup ? null : a.feel ?? null, is_warmup: warmup }))));
         if (!warmup) must(await db.from("session_exercises").update({ target_weight_kg: noExternalLoad ? 0 : a.next_weight_kg ?? a.sets.at(-1).weight_kg, target_reps: a.next_reps ?? se.target_reps }).eq("id", se.id));
         return { guardadas: a.sets.length, total_hoy: base + a.sets.length, objetivo: se.target_sets };
       },
@@ -216,12 +220,14 @@ Deno.serve(async (req) => {
         return { gimnasio: m.gym?.name, misTurnos: (await booked()).map((r) => `${dateOf(r.starts_at)} ${clock(r.starts_at)}`), libres: (await slotsOf(m.gym_id, a.date)).filter((x) => x.free > 0 && !x.mine).map((x) => clock(x.starts_at)) };
       },
       async book_gym_slot(a) {
+        noSimulated();
         const m = await myGym(), slots = await slotsOf(m.gym_id, a.date), slot = slots.find((x) => clock(x.starts_at) === a.time);
         if (!slot) throw new Error(`No hay turno a esa hora. Libres: ${slots.filter((x) => x.free > 0).map((x) => clock(x.starts_at)).join(", ") || "ninguno"}.`);
         must(await db.rpc("book_slot", { p_gym: m.gym_id, p_starts_at: slot.starts_at }));
         return { reservado: `${a.date} ${a.time}`, gimnasio: m.gym?.name };
       },
       async cancel_gym_slot(a) {
+        noSimulated();
         const r = (await booked()).find((x) => dateOf(x.starts_at) === a.date && clock(x.starts_at) === a.time);
         if (!r) throw new Error("No encontré esa reserva.");
         must(await db.rpc("cancel_reservation", { p_id: r.id }));
@@ -237,7 +243,7 @@ Deno.serve(async (req) => {
     };
 
     const s = await getSession();
-    const weekday = new Date().toLocaleDateString("es-AR", { weekday: "long", timeZone: "America/Argentina/Buenos_Aires" });
+    const weekday = new Date(`${today}T12:00:00-03:00`).toLocaleDateString("es-AR", { weekday: "long", timeZone: "America/Argentina/Buenos_Aires" });
     const system = `Sos el coach personal de una app de gimnasio argentina y también un asistente inteligente en general. Hablás en español rioplatense, con voseo, directo y cálido, sin markdown.
 CÓMO PENSÁS
 - Leé el mensaje junto con toda la conversación y el CONTEXTO, y deducí qué quiere lograr la persona antes de responder. Los mensajes suelen venir dictados: arreglá mentalmente los errores de audio.
@@ -259,7 +265,7 @@ REGLAS
 - Cuando el usuario ya informó ejercicio, series, repeticiones y peso, registrá con log_sets sin preguntar cómo se sintió. Confirmá brevemente y seguí con la próxima serie o ejercicio; feel es opcional y solo se guarda si el usuario lo ofrece.
 - Para mancuernas, el peso indicado es por mancuerna y se guarda así, sin duplicarlo. Para barra, pedí y guardá el peso total incluyendo la barra.
 - Cuando tengas todo, usá log_sets y confirmá con lo que sigue. Si hizo todas las repeticiones y la sintió fácil (porque lo dijo espontáneamente), proponé subir 2,5 kg (1 kg en pesos chicos). Si le costó, mantené o bajá.
-- En calistenia no propongas kilos: ajustá el objetivo en repeticiones. En cardio, reps representa minutos de actividad; guardá peso 0 y no lo presentes como una carga.
+- En calistenia no propongas kilos: ajustá el objetivo en repeticiones. En cardio, reps representa minutos de actividad; guardá peso 0 y no lo presentes como una carga. En plancha y ejercicios que se aguantan, reps representa segundos. Si usó lastre, weight_kg son los kilos agregados.
 - Si pide una rutina desde cero, no respondas con una rutina para un solo músculo ni la confundas con el entrenamiento de hoy. El flujo de la app pregunta primero Full body o división por grupos, después cardio/calistenia y arma un plan semanal usando los días y el objetivo del perfil.
 - Si dice que ya tiene rutina, pedile solo qué va a hacer hoy y guardá los ejercicios dictados como la rutina de ese día. No le pidas que repita toda la semana de una vez.
 - Full body significa trabajar piernas, empuje y tracción en cada sesión; alterná ejercicios entre los días. En división, pecho va junto con hombros y tríceps; espalda junto con bíceps.

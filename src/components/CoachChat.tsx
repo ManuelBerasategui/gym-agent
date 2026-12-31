@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { sendToCoach } from "@/lib/chat";
 import { currentSessionExercise } from "@/lib/adaptive";
 import { ensureAuth } from "@/lib/gym";
-import { listenHold, speechSupported, wordsToDigits } from "@/lib/voice";
+import { wordsToDigits } from "@/lib/voice";
+import { LockHint, useVoiceNote, VoiceBubble, VoiceStrip } from "./VoiceNote";
 import { EMPTY_CHAT } from "@/types/gym";
 import type { AgentBoot, ChatMessage, ChatState, Session } from "@/types/gym";
 import css from "./CoachChat.module.css";
@@ -34,15 +35,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const [busy, setBusy] = useState(false);
   const [resetNotice, setResetNotice] = useState(false);
   const turnVersion = useRef(0);
-  const [listening, setListening] = useState(false);
-  const [holding, setHolding] = useState(false);
-  const [cancelingVoice, setCancelingVoice] = useState(false);
   const [setupSelection, setSetupSelection] = useState<Array<"full" | "push" | "pull" | "legs">>([]);
   const [extraSelection, setExtraSelection] = useState<Array<"cardio" | "calisthenics">>([]);
-  const stop = useRef<(() => void) | null>(null);
-  const hold = useRef<{ stop: (cancel?: boolean) => void; at: number; x: number; y: number; cancel: boolean } | null>(null);
-  const [holdHint, setHoldHint] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
+  const voice = useVoiceNote((spoken) => void send(spoken));
   const wrap = useRef<HTMLDivElement>(null);
   const embedded = Boolean(onClose);
   // Chat abierto sobre el entrenamiento: la pantalla de atrás queda quieta y el chat ocupa solo lo visible.
@@ -71,7 +67,6 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const initialPrompted = useRef(false);
   const today = useRef(boot.brief.date);
   useEffect(() => { if (messages.length && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [messages, busy, state.asking]);
-  useEffect(() => () => stop.current?.(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,11 +110,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     if (!value || !chatReady) return;
     if (value.toLowerCase() === "/reset") {
       turnVersion.current += 1;
-      hold.current?.stop(true);
-      hold.current = null;
-      stop.current?.();
-      setListening(false);
-      setHoldHint("");
+      voice.cancel();
       setMessages([]);
       setState(EMPTY_CHAT);
       setText("");
@@ -179,34 +170,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
     return () => window.clearTimeout(timer);
   }, [chatReady, initialMessage]);
 
-  // Botón del micrófono: mantener apretado graba, soltar envía. Deslizar afuera cancela.
-  function holdStart(e: React.PointerEvent<HTMLButtonElement>) {
-    e.preventDefault();
-    if (hold.current) return;
-    if (!speechSupported()) { setMessages((m) => [...m, { role: "agent", text: "Este navegador no permite dictar. Escribime o probá con Chrome." }]); return; }
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no hace falta */ }
-    setHoldHint(""); setListening(true);
-    setHolding(true); setCancelingVoice(false);
-    const stopRec = listenHold((t) => { setListening(false); setHolding(false); void send(t); }, (err) => { setListening(false); setHolding(false); setHoldHint(err); });
-    hold.current = { stop: stopRec, at: Date.now(), x: e.clientX, y: e.clientY, cancel: false };
-  }
-  function holdEnd(cancel: boolean) {
-    const h = hold.current; if (!h) return;
-    hold.current = null;
-    const quick = Date.now() - h.at < 400;
-    h.stop(cancel || quick);
-    setListening(false);
-    setHolding(false); setCancelingVoice(false);
-    if (quick && !cancel) setHoldHint("Mantené apretado para grabar y soltá para enviar.");
-    else if (cancel) setHoldHint("Grabación cancelada.");
-  }
-
-  function holdMove(e: React.PointerEvent<HTMLButtonElement>) {
-    const h = hold.current;
-    if (!h) return;
-    const cancel = e.clientX < h.x - 68 || e.clientY < h.y - 82;
-    if (cancel && !h.cancel) { h.cancel = true; setCancelingVoice(true); setHoldHint("Soltá para cancelar"); }
-  }
+  const recording = voice.state.phase === "recording" || voice.state.phase === "locked", locked = voice.state.phase === "locked";
+  const sendingVoice = voice.state.phase === "sending" || voice.state.phase === "failed";
+  useEffect(() => { if (sendingVoice && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [sendingVoice]);
 
   return (
     <div ref={wrap} className={`${css.wrap} ${onClose ? css.embedded : ""}`}>
@@ -298,6 +264,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Sí, bajo hoy")}>Sí, bajo hoy</button>
           <button disabled={busy} onClick={() => void send("Hoy no")}>Hoy no</button>
         </div>}
+        {(state.asking === "plan_day" || (state.asking === "building_first" && state.dayDraft)) && <div className={css.chips}>
+          {!state.dayDraft?.items.length && <button disabled={busy} onClick={() => void send("Armala vos")}>Armala vos</button>}
+          {Boolean(state.dayDraft?.items.length) && <button disabled={busy} onClick={() => void send("Listo")}>Listo</button>}
+        </div>}
         {state.asking === "grip_confirm" && <div className={css.chips} aria-label="Elegir agarre">
           <button disabled={busy} onClick={() => void send("Palmas hacia mí")}>Palmas hacia mí</button>
           <button disabled={busy} onClick={() => void send("Enfrentadas")}>Enfrentadas</button>
@@ -306,26 +276,30 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>
           <button disabled={busy} onClick={() => void send("No")}>No</button>
         </div>}
+        {sendingVoice && <VoiceBubble state={voice.state} onRetry={voice.retry} onDiscard={voice.discard} />}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
         {!onClose && session && onStartTraining && <button className={css.viewRoutine} onClick={onStartTraining}><span>Ir al entrenamiento</span><b aria-hidden="true">→</b></button>}
       </div>
       {session && !state.asking && <div className={css.chips}>
         {["Otra igual", "Máquina ocupada", "Deshacer", "Terminar entrenamiento"].map((q) => <button key={q} disabled={busy} onClick={() => send(q)}>{q}</button>)}
       </div>}
-      {holding && listening && <div className={css.voiceOverlay} onPointerUp={() => holdEnd(cancelingVoice)} onPointerCancel={() => holdEnd(true)} role="status">
-        <div><strong>{cancelingVoice ? "Soltá para cancelar" : "Grabando tu mensaje"}</strong><span className={css.voiceWave} aria-hidden="true">{Array.from({ length: 13 }, (_, i) => <i key={i} />)}</span><small>Deslizá hacia arriba o a la izquierda para cancelar</small><button className={css.voiceCancel} type="button" onClick={() => holdEnd(true)}>Cancelar grabación</button></div>
-      </div>}
-      {(listening || holdHint) && !holding && <p className={`${css.holdHint} ${listening ? css.holdLive : ""}`} role="status">{listening ? "Escuchando…" : holdHint}</p>}
+      {voice.state.phase === "idle" && voice.state.hint && <p className={css.holdHint} role="status">{voice.state.hint}</p>}
       <form className={css.bar} onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-        <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "Escribile al coach"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />
-        {text.trim() || boot.prefs.visible.voice === false
+        {recording ? <VoiceStrip state={voice.state} strip={voice.strip} onCancel={voice.cancel} />
+          : <input ref={input} aria-label="Mensaje para el coach" placeholder={session ? "Contame qué hiciste" : "Escribile al coach"} value={text} disabled={!chatReady} onChange={(e) => setText(e.target.value)} />}
+        {!recording && (text.trim() || boot.prefs.visible.voice === false)
           ? <button className={css.round} disabled={!chatReady || (busy && text.trim().toLowerCase() !== "/reset") || !text.trim()} aria-label="Enviar"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
-          : <button type="button" className={`${css.round} ${css.hold} ${listening ? css.on : ""}`} disabled={!chatReady || busy}
-              onPointerDown={holdStart} onPointerMove={holdMove} onPointerUp={() => holdEnd(Boolean(hold.current?.cancel))} onPointerCancel={() => holdEnd(true)}
-              onContextMenu={(e) => e.preventDefault()}
-              onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); holdStart(e as unknown as React.PointerEvent<HTMLButtonElement>); } }}
-              onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") holdEnd(false); }}
-              aria-label={listening ? "Grabando: soltá para enviar" : "Mantené apretado para hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>}
+          : locked ? <button type="button" className={css.round} onClick={voice.send} aria-label="Enviar audio"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+          : <span className={css.micWrap}>
+              {recording && <LockHint />}
+              <button ref={voice.button} type="button" className={`${css.round} ${css.hold} ${recording ? css.on : ""}`} disabled={!chatReady || busy || sendingVoice}
+                onPointerDown={(e) => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no hace falta */ } voice.down(e.clientX, e.clientY); }}
+                onPointerMove={(e) => voice.move(e.clientX, e.clientY)} onPointerUp={voice.up} onPointerCancel={voice.cancel}
+                onContextMenu={(e) => e.preventDefault()}
+                onKeyDown={(e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); voice.down(0, 0); } }}
+                onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") voice.up(); }}
+                aria-label={recording ? "Grabando: soltá para enviar" : "Mantené apretado para hablar"}><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
+            </span>}
       </form>
     </div>
   );

@@ -25,7 +25,9 @@ export async function closeWorkout(session: Session): Promise<{ summary: Session
   let routine: Routine | null = null;
   if (isOpenSession(session) && done.length) {
     const key = groupOf(session);
-    if (session.title === BUILDING_TITLE) {
+    const cardio = done.every((e) => e.exercise.modality === "cardio"), body = done.every((e) => e.exercise.modality === "calisthenics" || e.exercise.modality === "cardio");
+    const title = cardio ? done.length === 1 ? done[0].exercise.name : "Cardio" : body && session.title !== BUILDING_TITLE ? done.some((e) => e.exercise.modality === "cardio") ? "Calistenia y cardio" : "Calistenia" : TEMPLATES[key].title;
+    if (session.title === BUILDING_TITLE && !cardio) {
       const current = await getRoutine(key);
       if (current.custom && current.items.length) {
         // Ya tenía una rutina propia de este grupo: no se pisa, solo se le asigna el día.
@@ -37,7 +39,7 @@ export async function closeWorkout(session: Session): Promise<{ summary: Session
         })), [argDay(0)]);
       }
     }
-    const { error } = await supabase.from("sessions").update({ title: TEMPLATES[key].title }).eq("id", session.id);
+    const { error } = await supabase.from("sessions").update({ title }).eq("id", session.id);
     if (error) throw new Error(error.message);
   }
   return { summary: await finishSession(session.id), routine };

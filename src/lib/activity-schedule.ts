@@ -5,6 +5,8 @@ import { argDate, bikeOverrides, recurringBikePlan } from "@/lib/schedule-model"
 import type { DayKey, Session } from "@/types/gym";
 
 export async function prepareBikeDay(session: Session | null, variant: "outdoor" | "fixed") {
+  // Bici al final o en el medio de un entrenamiento ya empezado: se suma y nada más.
+  if (session?.exercises.some((e) => e.sets.length)) return { session, moved: null };
   const prefs = await getPrefs();
   const date = argDate();
   const activity = variant === "outdoor" ? "bike_outdoor" : "bike_fixed";

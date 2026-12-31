@@ -1,4 +1,5 @@
 // Entiende lo que se dice mientras se entrena. Solo lee texto: no guarda nada.
+import { cardioMetrics } from "@/lib/cardio";
 import { hasPerformedCount, parsePerformed, plainExercise, reportsExercise } from "@/lib/adaptive";
 import { wordsToDigits } from "@/lib/voice";
 
@@ -11,11 +12,18 @@ export type SpokenSet = {
   reps: number | null;
   repsPerSet?: number[];
   weightKg: number | null;
+  /** Para cardio y ejercicios que se aguantan. */
+  durationSeconds?: number;
+  distanceKm?: number;
 };
 
 const ORDINALS: [RegExp, number][] = [[/\bprimera?\b/, 1], [/\bsegunda\b/, 2], [/\btercera?\b/, 3], [/\bcuarta\b/, 4], [/\bquinta\b/, 5], [/\bsexta\b/, 6]];
 
 export function parseSpokenSet(text: string): SpokenSet {
+  return { ...parseNumbers(text), ...cardioMetrics(text) };
+}
+
+function parseNumbers(text: string): SpokenSet {
   const t = plainExercise(text);
   let ordinal: number | null = null;
   if (/\b(primera?|segunda|tercera?|cuarta|quinta|sexta)\s+serie\b/.test(t) || /\b(hice|termine|complete|hago|termino)\s+la\s+(primera|segunda|tercera|cuarta|quinta|sexta)\b/.test(t))
@@ -25,7 +33,7 @@ export function parseSpokenSet(text: string): SpokenSet {
   const list = d.match(/\b\d+(?:\s*,\s*|\s+y\s+|\s+)\d+(?:(?:\s*,\s*|\s+y\s+|\s+)\d+)+\b/);
   if (list) {
     const repsPerSet = list[0].match(/\d+/g)!.map(Number);
-    const rest = parseSpokenSet(d.replace(list[0], " "));
+    const rest = parseNumbers(d.replace(list[0], " "));
     if (repsPerSet.every((n) => n >= 1 && n <= 100)) return { ...rest, sets: repsPerSet.length, reps: repsPerSet[0], repsPerSet, total: false };
   }
   const base = parsePerformed(d);
@@ -84,14 +92,14 @@ export const isLastExercise = (text: string) => /\b(ultimo ejercicio|es el ultim
 export const isUndo = (text: string) => /\b(deshacer|deshace|borra(?:r|la|me)?(?: la)? ultima|me equivoque|anula(?:la)?)\b/.test(plainExercise(text));
 export const isRepeat = (text: string) => /^(?:va |listo |hice |ya )?otra$|\b(otra (?:igual|mas|serie|asi)|una mas|lo mismo|igual que (?:antes|la anterior)|repeti la anterior|hice otra)\b/.test(plainExercise(text));
 export const isAsPlanned = (text: string) => /\b(lo planeado|lo que toca(?:ba)?|lo sugerido|lo de siempre|lo que decia|tal cual)\b/.test(plainExercise(text));
-export const isStarting = (text: string) => /\b(voy a hacer|voy a|vamos a|voy con|vamos con|voy al?|ahora (?:hago|voy|hacemos|vamos|toca|me toca|sigo|viene)|hago|hoy hago|arranco|arrancamos|empiezo|empezamos|sigo con|paso a|pasamos a|pasemos a|cambio a|cambia(?:r|me)?(?: a)?|estoy (?:haciendo|con|por hacer|en)|quiero hacer|pone(?:me|r)?|mejor|vuelvo a|volvemos a|subo|bajo|pruebo)\b/.test(plainExercise(text));
+export const isStarting = (text: string) => /\b(voy a hacer|(?:ahora )?(?:corro|troto|nado|camino|pedaleo|salgo a)|voy a|vamos a|voy con|vamos con|voy al?|ahora (?:hago|voy|hacemos|vamos|toca|me toca|sigo|viene)|hago|hoy hago|arranco|arrancamos|empiezo|empezamos|sigo con|paso a|pasamos a|pasemos a|cambio a|cambia(?:r|me)?(?: a)?|estoy (?:haciendo|con|por hacer|en)|quiero hacer|pone(?:me|r)?|mejor|vuelvo a|volvemos a|subo|bajo|pruebo)\b/.test(plainExercise(text));
 /** Habla de otro día o de la rutina entera: no es el ejercicio de ahora. */
 export const isAboutPlan = (text: string) => /\b(manana|pasado|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|rutina|semana|todos los dias|proxima vez)\b/.test(plainExercise(text));
 
 const FILLER = new Set(("a al ahora aca alla ahi bueno che coach con creo dale de del el ella en es esa ese eso esta este esto fue fueron hoy la las le lo los me mi mis muy "
   + "nada no o ok para pero por primero pues que recien se si sin su tal tambien te toca un una uno unas unos va vamos ver voy y ya yo asi otra otro mas igual misma mismo "
-  + "hice hago haciendo hacer termine termino terminar terminado complete completo acabo acabe meti levante llevo corri camine nade pedalee estoy estaba quiero sigo paso pasamos cambio arranco arrancar arrancamos empiezo empezar empezamos seguir pasar vuelvo volver volvemos subir subo subamos bajar bajo bajamos probar pruebo hasta hicimos salio salieron "
-  + "serie series repeticion repeticiones repe repes rep reps kilo kilos kg kgs minuto minutos min mins peso cada mano lado total bien facil duro dificil pesado justo primera segunda tercera cuarta quinta sexta primer tercer ultima ultimo ultimos "
+  + "hice hago haciendo hacer termine termino terminar terminado complete completo acabo acabe meti levante llevo corri camine nade pedalee estoy estaba quiero sigo paso pasamos cambio arranco arrancar arrancamos empiezo empezar empezamos seguir pasar vuelvo volver volvemos subir subo subamos bajar bajo bajamos probar pruebo hasta hicimos trote salte reme salio salieron "
+  + "serie series repeticion repeticiones repe repes rep reps kilo kilos kg kgs minuto minutos min mins segundo segundos seg hora horas media kilometro kilometros metros lastre chaleco aguante aguantando sali salir salgo sume sumale meteme agregame peso cada mano lado total bien facil duro dificil pesado justo primera segunda tercera cuarta quinta sexta primer tercer ultima ultimo ultimos "
   + "barra mancuerna mancuernas maquina polea cable x medio coma ejercicio poneme pone pantalla principal mejor listo luego despues entonces calor entrada entre calentamiento recién tanda tandas").split(" "));
 /** Palabras con contenido que no supimos leer: si quedan, conviene que lo interprete la IA. */
 export const unknownWords = (words: string[]) => words.filter((w) => w.length > 2 && !/^\d/.test(w) && !FILLER.has(w) && !/^\d+$/.test(wordsToDigits(w)));

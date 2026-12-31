@@ -1,5 +1,6 @@
 "use client";
 
+import { isTimed } from "@/lib/effort";
 import { useEffect, useState } from "react";
 import { getExerciseProgress } from "@/lib/progress";
 import { metricValue, type ExerciseProgress as Progress, type ProgressPoint } from "@/lib/progress-model";
@@ -8,8 +9,9 @@ import css from "./ExerciseProgress.module.css";
 const VISIBLE = 5;
 const num = (n: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(n);
 const day = (date: string) => new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${date}T12:00:00-03:00`));
-const unit = (p: Progress) => p.metric === "reps" ? "reps" : "kg";
-const mark = (p: Progress, point: ProgressPoint) => p.metric === "reps" ? `${point.reps} reps` : `${num(point.weightKg)} kg${p.metric === "assist" ? " de ayuda" : ""} × ${point.reps}`;
+const timed = (p: Progress) => isTimed({ name: p.name, modality: "calisthenics" });
+const unit = (p: Progress) => p.metric === "reps" ? timed(p) ? "seg" : "reps" : p.metric === "km" || p.metric === "min" ? p.metric : "kg";
+const mark = (p: Progress, point: ProgressPoint) => p.metric === "reps" || p.metric === "min" ? `${point.reps} ${unit(p)}` : p.metric === "km" ? `${num(point.weightKg)} km en ${point.reps} min` : `${num(point.weightKg)} kg${p.metric === "assist" ? " de ayuda" : ""} × ${point.reps}`;
 
 function statusText(p: Progress): string {
   if (p.status === "new") return "Primera vez";
@@ -35,7 +37,7 @@ function Chart({ progress }: { progress: Progress }) {
     <p className={css.readout}><strong>{mark(progress, current)}</strong><span>{day(current.date)}</span></p>
     <div className={css.plot}>
       <div className={css.axis} aria-hidden="true">{flat ? <span className={css.middle}>{num(max)}</span> : <><span>{num(max)}</span><span>{num(min)}</span></>}</div>
-      <svg viewBox="0 0 300 100" role="img" aria-label={`${progress.name}, ${metric === "reps" ? "repeticiones" : "kilos"} por día. El detalle está en la lista de abajo.`} onPointerDown={pick} onPointerMove={pick}>
+      <svg viewBox="0 0 300 100" role="img" aria-label={`${progress.name}, ${{ reps: "repeticiones", seg: "segundos", km: "kilómetros", min: "minutos", kg: "kilos" }[unit(progress)]} por día. El detalle está en la lista de abajo.`} onPointerDown={pick} onPointerMove={pick}>
         {(flat ? [max] : [max, min]).map((v) => <line key={v} className={css.grid} x1="0" x2="300" y1={y(v)} y2={y(v)} />)}
         <polyline className={css.line} points={values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} />
         <circle className={css.dot} cx={x(selected)} cy={y(values[selected])} r="5" />

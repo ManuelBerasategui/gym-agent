@@ -89,8 +89,15 @@ export type SessionSummary = {
     nextStartWeightKg: number;
     nextTargetReps: number;
     modality?: Exercise["modality"];
+    /** Lo mejor que hizo, ya escrito: "45 segundos", "30 min, 5 km". */
+    detail?: string;
+    /** Con qué arranca la próxima. En cardio no se propone nada. */
+    next?: string;
   }[];
   message: string;
+  cardioSeconds?: number;
+  distanceKm?: number;
+  bodyReps?: number;
 };
 
 // ---------- Contrato del coach ----------
@@ -164,7 +171,8 @@ export type UserPrefs = {
   activityHabits: Partial<Record<DayKey, ActivityHabit>>;
   trainingOverrides: Record<string, TrainingDay | null>;
   trainingExtras: Partial<Record<DayKey, ("cardio" | "calisthenics")[]>>;
-  trainingExtraItems: Partial<Record<DayKey, ScheduledRoutineItem[]>>;
+  /** Por día de la semana o, para un día puntual, por fecha (YYYY-MM-DD). */
+  trainingExtraItems: Partial<Record<string, ScheduledRoutineItem[]>>;
   notificationsEnabled: boolean;
   notifyTime: string; // "18:00"
 };
@@ -202,6 +210,7 @@ export type VoiceEntry = {
   /** Datos que el usuario no dijo y se completaron con lo planeado (la UI puede avisar "asumí 10 × 16 kg"). */
   assumed: ("reps" | "weight")[];
   isWarmup?: boolean;
+  distanceKm?: number;
 };
 
 // ---------- Historial, calendario y arranque del agente ----------
@@ -212,6 +221,12 @@ export type HistoryDay = {
   sets: number;
   volumeKg: number;
   finished: boolean;
+  cardioSeconds?: number;
+  distanceKm?: number;
+  /** Repeticiones sin peso externo. */
+  bodyReps?: number;
+  cardioSets?: number;
+  muscles?: string[];
 };
 
 /** Un día de la tira semanal de la pantalla principal (lunes a domingo). */
@@ -226,6 +241,7 @@ export type WeekDay = {
 
 /** Resumen para la pantalla de historial. */
 export type HistoryOverview = {
+  weekStart: string; // lunes de esta semana
   headline: string; // "Esta semana venís 3 de 4"
   weekDone: number;
   weekPlanned: number;
@@ -274,9 +290,13 @@ export type BikeDraft = {
   route?: CardioPoint[];
 };
 
+export type DayDraft = { date: string; activity: "calisthenics" | "cardio"; items: ScheduledRoutineItem[] };
+
 export type ChatState = {
   bikeDraft?: BikeDraft;
   bookingDate?: string;
+  /** Otro día que se está armando, o la actividad elegida para hoy. */
+  dayDraft?: DayDraft;
   /** Frase que espera saber de qué agarre habla. */
   gripText?: string;
   bookingTime?: number;
@@ -285,7 +305,7 @@ export type ChatState = {
   bikeRepeat?: { day: DayKey; time: string; activity: "bike_outdoor" | "bike_fixed" };
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "booking_time" | "set_details" | "setup_start" | "building_today" | "building_first" | "gym_today" | "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_cardio_frequency" | "setup_cardio_choice" | "setup_schedule" | "setup_exercise_choice" | "setup_routine_details" | "setup_existing_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "warmup_confirm" | "grip_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "booking_time" | "set_details" | "setup_start" | "building_today" | "building_first" | "gym_today" | "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_cardio_frequency" | "setup_cardio_choice" | "setup_schedule" | "setup_exercise_choice" | "setup_routine_details" | "setup_existing_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "warmup_confirm" | "grip_confirm" | "plan_day" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   resetRoutineKey?: TemplateKey;
   /** Rutina dictada que espera saber de qué grupo es. */
   routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey; limitationDetails?: boolean } | null;

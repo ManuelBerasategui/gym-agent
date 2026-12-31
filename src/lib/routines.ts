@@ -1,3 +1,4 @@
+import { nowDate } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
 import { getPrefs, setPrefs, TEMPLATES } from "@/lib/plan";
@@ -35,7 +36,7 @@ export async function recommendedFullBodyPool(): Promise<ParsedItem[]> {
 }
 
 const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
-const argDay = (offset = 0) => DAYS[(new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay() + offset) % 7];
+const argDay = (offset = 0) => DAYS[(new Date(nowDate().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay() + offset) % 7];
 
 // Nombres comunes que la gente usa para ejercicios del catálogo.
 const ALIASES: Record<string, string[]> = {
@@ -160,7 +161,7 @@ export async function getRoutine(key: TemplateKey): Promise<Routine> {
   const days = DAYS.filter((d) => prefs.plan[d] === key);
   if (own) {
     const pool = own.items as RoutineItem[];
-    const weekday = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay();
+    const weekday = new Date(nowDate().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay();
     const variantNames = key === "full" ? FULL_BODY_VARIANTS[weekday % FULL_BODY_VARIANTS.length] : null;
     const items = variantNames && variantNames.every((name) => pool.some((item) => item.name === name))
       ? variantNames.map((name) => pool.find((item) => item.name === name)!) : pool;

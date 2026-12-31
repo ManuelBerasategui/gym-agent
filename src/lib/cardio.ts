@@ -1,5 +1,5 @@
-import { plainExercise } from "./adaptive";
-import { wordsToDigits } from "./voice";
+import { plainExercise } from "@/lib/adaptive";
+import { wordsToDigits } from "@/lib/voice";
 import type { BikeDraft, CardioPoint } from "../types/gym";
 
 export function bikeVariant(text: string): BikeDraft["variant"] {
@@ -9,11 +9,14 @@ export function bikeVariant(text: string): BikeDraft["variant"] {
 }
 
 export function isBike(text: string) {
-  return /\b(bici|bicicleta|bicicletas|ciclismo|pedalee|pedaleando)\b/.test(plainExercise(text));
+  return /\b(bici|bicicleta|bicicletas|ciclismo|spinning|pedalee|pedaleando)\b/.test(plainExercise(text));
 }
 
 export function cardioMetrics(text: string): { durationSeconds?: number; distanceKm?: number } {
-  const t = wordsToDigits(text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  // "Media hora", "hora y media" y "minuto y medio" también son tiempos.
+  const t = wordsToDigits(text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/\b(?:una )?hora y media\b/g, "90 minutos").replace(/\b(?:un )?minuto y medio\b/g, "90 segundos").replace(/\bmedia hora\b/g, "30 minutos").replace(/\bmedio minuto\b/g, "30 segundos").replace(/\bmedio (?:kilometro|km)\b/g, "500 metros"))
+    .replace(/(\d+) horas y media\b/g, "$1.5 horas").replace(/(\d+) minutos y medi[oa]\b/g, "$1.5 minutos").replace(/(\d+) (?:kilometros|km) y medio\b/g, "$1.5 km");
   const amount = (pattern: RegExp) => {
     const m = t.match(pattern);
     return m ? Number(m[1].replace(",", ".")) : undefined;

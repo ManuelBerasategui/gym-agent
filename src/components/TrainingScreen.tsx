@@ -1,5 +1,6 @@
 "use client";
 
+import { effortLabel, effortUnit, isTimed } from "@/lib/effort";
 import { useState } from "react";
 import { BUILDING_TITLE, countedExercises, currentSessionExercise, isExerciseDone, isOpenSession, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
 import { exerciseVideo } from "@/lib/exercise-videos";
@@ -27,7 +28,7 @@ type Props = {
   alertsOn: boolean;
   onBack: () => void;
   onCoach: () => void;
-  onLog: (exercise: SessionExercise, reps: number, weightKg: number) => void;
+  onLog: (exercise: SessionExercise, reps: number, weightKg: number, distanceKm?: number) => void;
   onFeel: (feel: Feel) => void;
   /** Con datos la anota aparte (no es una serie); sin datos, arranca directo. */
   onWarmup: (exercise: SessionExercise, data: { reps: number; weightKg: number } | null) => void;
@@ -58,7 +59,11 @@ export default function TrainingScreen(p: Props) {
   const entry = draft?.key === key ? draft : { key, reps: String(active?.targetReps ?? ""), weight: num(warming ? Math.round((active?.targetWeightKg ?? 0) / 5) * 2.5 : active?.targetWeightKg ?? 0) };
   const change = (patch: Partial<{ reps: string; weight: string }>) => setDraft({ ...entry, ...patch });
 
-  const cardio = active?.exercise.modality === "cardio", noLoad = cardio || active?.exercise.modality === "calisthenics";
+  const cardio = active?.exercise.modality === "cardio", timed = Boolean(active && isTimed(active.exercise));
+  // Con lastre la última vez, el peso se puede tocar también en calistenia.
+  const noLoad = cardio || (active?.exercise.modality === "calisthenics" && !active.targetWeightKg);
+  const [distance, setDistance] = useState<{ key: string; km: string }>({ key: "", km: "" });
+  const km = distance.key === key ? distance.km : "";
   const clip = active ? exerciseVideo(active.exercise.name) : null;
   const lastSet = session.exercises.flatMap((e) => e.sets).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const askFeel = p.showCoach && rest.started && Boolean(lastSet) && !lastSet?.feel;
@@ -81,12 +86,14 @@ export default function TrainingScreen(p: Props) {
 
       {askWarmup && !warming && <div className={css.warmup}><span>{WARMUP_QUESTION}</span><button disabled={p.busy} onClick={() => setWarmingId(active.id)}>Sí</button><button disabled={p.busy} onClick={() => p.onWarmup(active, null)}>No</button></div>}
       <div className={css.sets}><span>{warming ? <strong>Entrada en calor</strong> : cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && ` de ${active.targetSets}`}</>}</span>
-        {warming ? <small>No cuenta como serie</small> : active.previous && <small>La última vez: {cardio ? `${active.previous.reps} min` : noLoad ? `${active.previous.reps} repeticiones` : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
+        {warming ? <small>No cuenta como serie</small> : active.previous && <small>La última vez: {noLoad || timed ? effortLabel(active.exercise, active.previous) : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
       <div className={css.entry}>
-        {!noLoad && <Stepper label="KILOS" value={entry.weight} mode="decimal" onChange={(weight) => change({ weight })}
+        {!noLoad && <Stepper label={active.exercise.modality === "calisthenics" ? "LASTRE (KG)" : "KILOS"} value={entry.weight} mode="decimal" onChange={(weight) => change({ weight })}
           onStep={(dir) => { const w = parse(entry.weight) || 0; change({ weight: num(Math.max(0, w + dir * weightStep(dir < 0 ? w - 0.01 : w))) }); }} />}
-        <Stepper label={cardio ? "MINUTOS" : "REPETICIONES"} value={entry.reps} mode="numeric" onChange={(reps) => change({ reps })}
-          onStep={(dir) => change({ reps: String(Math.max(1, (Number(entry.reps) || 0) + dir)) })} />
+        <Stepper label={effortUnit(active.exercise).toUpperCase()} value={entry.reps} mode="numeric" onChange={(reps) => change({ reps })}
+          onStep={(dir) => change({ reps: String(Math.max(1, (Number(entry.reps) || 0) + dir * (timed ? 5 : 1))) })} />
+        {cardio && <Stepper label="KM (OPCIONAL)" value={km} mode="decimal" onChange={(value) => setDistance({ key, km: value })}
+          onStep={(dir) => setDistance({ key, km: num(Math.max(0, (parse(km) || 0) + dir * 0.5)) })} />}
       </div>
     </section> : <section className={css.empty}>
       <p className="section-kicker">{open ? "ARMANDO TU RUTINA" : "RUTINA COMPLETA"}</p>
@@ -119,7 +126,7 @@ export default function TrainingScreen(p: Props) {
 
     <div className={css.dock}>
       {active && warming ? <button className="button button-primary" disabled={p.busy || !(Number(entry.reps) > 0) || !(noLoad || parse(entry.weight) >= 0)} onClick={() => p.onWarmup(active, { reps: Math.round(Number(entry.reps)), weightKg: noLoad ? 0 : parse(entry.weight) })}>{p.busy ? "Guardando…" : "Anotar entrada en calor"}</button>
-        : active ? <button className="button button-primary" disabled={p.busy} onClick={() => p.onLog(active, Number(entry.reps), noLoad ? 0 : parse(entry.weight))}>{p.busy ? "Guardando…" : cardio ? "Registrar actividad" : "Registrar serie"}</button>
+        : active ? <button className="button button-primary" disabled={p.busy} onClick={() => p.onLog(active, Number(entry.reps), noLoad ? 0 : parse(entry.weight), cardio && parse(km) > 0 ? parse(km) : undefined)}>{p.busy ? "Guardando…" : cardio ? "Registrar actividad" : "Registrar serie"}</button>
         : open ? <button className="button button-primary" onClick={p.onCoach}>Hablar con el coach</button>
         : <button className="button button-primary" disabled={p.busy} onClick={p.onFinish}>Cerrar entrenamiento</button>}
       {p.showCoach && <button className={css.coach} onClick={p.onCoach} aria-label="Hablar con el coach"><CoachIcon /></button>}

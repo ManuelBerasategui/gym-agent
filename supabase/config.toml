@@ -3,5 +3,9 @@ project_id = "gym-agent"
 [functions.push-worker]
 verify_jwt = false
 
+# Valida la sesión adentro: así el celular puede preguntar si está disponible.
+[functions.transcribe]
+verify_jwt = false
+
 [auth]
 enable_anonymous_sign_ins = true

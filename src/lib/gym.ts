@@ -1,3 +1,5 @@
+import { cardioSeconds, effortLabel, effortTotals } from "@/lib/effort";
+import { nowDate, sessionDay } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { askCoach } from "@/lib/coach";
 import type {
@@ -285,11 +287,11 @@ export async function addExerciseToSession(sessionId: string | null, query: stri
   const uid = await ensureAuth();
   let activeSessionId = sessionId;
   if (!activeSessionId) {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+    const today = nowDate().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
     const { data: existing } = await supabase.from("sessions").select("id").eq("user_id", uid).eq("session_date", today).eq("status", "active").order("started_at", { ascending: false }).limit(1).maybeSingle();
     if (existing) activeSessionId = existing.id;
     else {
-      const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title: "Entrenamiento libre" }).select("id").single();
+      const { data, error } = await supabase.from("sessions").insert({ user_id: uid, title: "Entrenamiento libre", ...sessionDay() }).select("id").single();
       if (error || !data) throw new Error(error?.message ?? "No se pudo crear el entrenamiento");
       activeSessionId = data.id;
     }
@@ -356,23 +358,29 @@ export function summarize(session: Session): SessionSummary {
       bestWeightKg: best,
       bestReps: Math.max(...e.sets.map((s) => s.reps)),
       previousWeightKg: e.previous?.weightKg ?? null,
-      improved: e.previous ? best > e.previous.weightKg : false,
+      improved: !e.previous || e.exercise.modality === "cardio" ? false : e.exercise.modality === "calisthenics" ? best > e.previous.weightKg || (best === e.previous.weightKg && Math.max(...e.sets.map((s) => s.reps)) > e.previous.reps) : best > e.previous.weightKg,
       nextStartWeightKg: last.feel === "hard" ? last.weightKg : e.targetWeightKg,
       nextTargetReps: e.targetReps,
       modality: e.exercise.modality ?? "weights",
+      detail: e.exercise.modality === "cardio" ? effortLabel(e.exercise, { reps: 0, weightKg: 0, durationSeconds: e.sets.reduce((n, s) => n + cardioSeconds(s), 0), distanceKm: e.sets.reduce((n, s) => n + (s.distanceKm ?? 0), 0) })
+        : effortLabel(e.exercise, [...e.sets].sort((a, b) => b.weightKg - a.weightKg || b.reps - a.reps)[0]),
+      next: e.exercise.modality === "cardio" ? undefined : effortLabel(e.exercise, { reps: e.targetReps, weightKg: e.targetWeightKg }),
     };
   });
   const totalSets = done.reduce((n, e) => n + e.sets.length, 0);
   const totalVolumeKg = Math.round(done.reduce((n, e) => n + e.sets.reduce((v, s) => v + s.weightKg * s.reps, 0), 0));
+  const extra = effortTotals(done.map((e) => ({ exercise: e.exercise, sets: e.sets })));
   const improvedCount = exercises.filter((e) => e.improved).length;
   return {
     sessionId: session.id,
-    durationMinutes: Math.max(1, Math.round(((session.finishedAt ? new Date(session.finishedAt).getTime() : Date.now()) - new Date(session.startedAt).getTime()) / 60000)),
+    ...extra,
+    // Si anotó la corrida al volver, vale lo que corrió y no el rato que tuvo la app abierta.
+    durationMinutes: Math.max(1, Math.round((extra.cardioSeconds ?? 0) / 60), Math.round(((session.finishedAt ? new Date(session.finishedAt).getTime() : Date.now()) - new Date(session.startedAt).getTime()) / 60000)),
     totalSets,
     totalVolumeKg,
     exercises,
     message: improvedCount
       ? `Mejoraste en ${improvedCount} ejercicio${improvedCount > 1 ? "s" : ""}. La próxima arrancamos más arriba.`
-      : "Sesión completa. La próxima vez buscamos subir.",
+      : exercises.length && exercises.every((e) => e.modality === "cardio") ? "Actividad guardada en tu historial." : "Sesión completa. La próxima vez buscamos subir.",
   };
 }

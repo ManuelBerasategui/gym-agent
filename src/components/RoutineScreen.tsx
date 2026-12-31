@@ -1,5 +1,7 @@
 "use client";
 
+import { isTimed } from "@/lib/effort";
+import { argDate, dayOf, DAY_NAMES, shiftDate } from "@/lib/schedule-model";
 import { useEffect, useState } from "react";
 import { getGymPlan, loadGymPlan, type GymPlan } from "@/lib/gym-plan";
 import { clearConversation } from "@/lib/chat-store";
@@ -16,7 +18,7 @@ const toText = (r: Routine) => r.items.map((i) => i.modality === "cardio" ? `${i
 /** Mi rutina: lo que hacés cada día, por escrito, como en el papel del gimnasio. Se edita escribiendo. */
 export default function RoutineScreen({ onCoach, onTrain, onLoaded, todaySession, allowedModes = ["weights"] }: { onCoach?: () => void; onTrain: (key: TemplateKey) => Promise<void>; onLoaded: () => void; todaySession?: Session | null; allowedModes?: TrainingMode[] }) {
   const [routines, setRoutines] = useState<Routine[] | null>(null);
-  const [plannedExtras, setPlannedExtras] = useState<Partial<Record<DayKey, ScheduledRoutineItem[]>>>({});
+  const [plannedExtras, setPlannedExtras] = useState<Partial<Record<string, ScheduledRoutineItem[]>>>({});
   const [editing, setEditing] = useState<TemplateKey | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
@@ -70,14 +72,17 @@ export default function RoutineScreen({ onCoach, onTrain, onLoaded, todaySession
   const filtered = routines.map((routine) => ({ ...routine, items: routine.items.filter((item) => allowedModes.includes(item.modality ?? "weights")) })).filter((routine) => routine.items.length);
   const mine = filtered.filter((r) => (r.custom || r.days.length) && r.title !== todaySession?.title).sort((a, b) => Number(b.custom) - Number(a.custom));
   const others = filtered.filter((r) => !mine.includes(r));
-  const extraCards = WEEK.flatMap(([day]) => {
+  // Primero los días puntuales que armó ("mañana calistenia"), después lo que se repite cada semana.
+  const oneOff = Object.keys(plannedExtras).filter((key) => /^\d{4}-/.test(key) && key >= argDate()).sort();
+  const extraCards = [...oneOff, ...WEEK.map(([day]) => day as string)].flatMap((day) => {
     const items = plannedExtras[day];
     if (!items?.length) return [];
-    const label = { mon: "Lunes", tue: "Martes", wed: "Miércoles", thu: "Jueves", fri: "Viernes", sat: "Sábado", sun: "Domingo" }[day];
+    const date = /^\d{4}-/.test(day), name = DAY_NAMES[date ? dayOf(day) : day as DayKey];
+    const label = date && day === argDate() ? "Hoy" : date && day === shiftDate(argDate(), 1) ? "Mañana" : name[0].toUpperCase() + name.slice(1) + (date ? ` ${Number(day.slice(8))}/${Number(day.slice(5, 7))}` : "");
     return [<article className={`${css.block} ${css.routineCard}`} key={`activities-${day}`}>
       <div className={css.blockHead}><h3>{label} · actividades</h3></div>
       <ol className={css.routineItems}>{items.map((item) => <li key={`${day}-${item.exerciseId}`}>
-        <strong>{item.name}</strong><span>{item.modality === "cardio" ? `${item.reps} min` : item.modality === "calisthenics" ? `${item.sets} × ${item.reps} · peso corporal` : `${item.sets} × ${item.reps}${item.weightKg ? ` · ${String(item.weightKg).replace(".", ",")} kg` : ""}`}</span>
+        <strong>{item.name}</strong><span>{item.modality === "cardio" ? `${item.reps} min` : item.modality === "calisthenics" ? `${item.sets} × ${item.reps}${isTimed({ name: item.name, modality: "calisthenics" }) ? " segundos" : ""} · peso corporal` : `${item.sets} × ${item.reps}${item.weightKg ? ` · ${String(item.weightKg).replace(".", ",")} kg` : ""}`}</span>
       </li>)}</ol>
     </article>];
   });

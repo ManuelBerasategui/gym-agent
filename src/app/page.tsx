@@ -1,5 +1,7 @@
 "use client";
 
+import { dayStats } from "@/lib/effort";
+import { nowDate } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { currentSessionExercise } from "@/lib/adaptive";
 import { activateExercise, recordPerformed, setWarmupDone } from "@/lib/adaptive-session";
@@ -108,7 +110,7 @@ export default function Home() {
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const now = new Date();
+      const now = nowDate();
       setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() + 1 });
       try {
         // ?nuevo=1: arranca de cero como usuario nuevo (otra sesión anónima, sin los datos anteriores).
@@ -257,9 +259,14 @@ export default function Home() {
     try { await work(); } catch (cause) { setError(errorText(cause)); } finally { setSaving(false); }
   }
 
-  function saveSet(exercise: SessionExercise, reps: number, weightKg: number) {
+  function saveSet(exercise: SessionExercise, reps: number, weightKg: number, distanceKm?: number) {
     unlockSound();
     if (!Number.isInteger(reps) || reps < 1 || reps > 1000 || !Number.isFinite(weightKg) || weightKg < 0 || weightKg > 1000) { setError("Revisá las repeticiones y el peso."); return; }
+    if (exercise.exercise.modality === "cardio" && session) {
+      if (distanceKm !== undefined && !(distanceKm >= 0 && distanceKm <= 1000)) { setError("Revisá los kilómetros."); return; }
+      void change(async () => applySession(await recordPerformed(session, exercise, 1, reps, 0, { durationSeconds: reps * 60, distanceKm })));
+      return;
+    }
     void change(async () => applySession((await logSet({ sessionExerciseId: exercise.id, reps, weightKg, restSeconds: exercise.restSeconds })).session));
   }
 
@@ -458,7 +465,7 @@ export default function Home() {
   const homeHeader = <TopBar name={userName} onProfile={openProfile} />;
   const bottomNav = <BottomNav page={page} features={features} onNavigate={navigate} />;
 
-  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{summary.exercises.every((item) => item.modality === "cardio") ? `${summary.exercises.reduce((total, item) => total + item.bestReps, 0)}′` : new Intl.NumberFormat("es-AR").format(summary.totalVolumeKg)}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividad" : "kg movidos"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? `${item.bestReps} min` : item.modality === "calisthenics" ? `${item.bestReps} repeticiones` : `${item.sets} ${item.sets === 1 ? "serie" : "series"} ${item.improved ? "· mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? `Próxima vez: ${item.nextTargetReps} min` : item.modality === "calisthenics" ? `Próxima vez: ${item.nextTargetReps} repeticiones` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
+  if (summary) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="today-chip">HOY</span></header><section className="summary-screen"><span className="summary-check">✓</span><p className="section-kicker">ENTRENAMIENTO COMPLETADO</p><h1>Buen trabajo.<br />Ya está hecho.</h1><p className="summary-message">{summary.message}</p><div className="summary-stats"><div><strong>{summary.totalSets}</strong><span>{summary.exercises.every((item) => item.modality === "cardio") ? "actividades" : "series"}</span></div><div><strong>{summary.durationMinutes}′</strong><span>minutos</span></div><div><strong>{new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(summary.totalVolumeKg || summary.bodyReps || summary.distanceKm || summary.exercises.length)}</strong><span>{summary.totalVolumeKg ? "kg movidos" : summary.bodyReps ? "repeticiones" : summary.distanceKm ? "km" : summary.exercises.length === 1 ? "ejercicio" : "ejercicios"}</span></div></div><div className="summary-list"><p className="section-kicker">LO QUE HICISTE</p>{summary.exercises.map((item) => <div className="summary-row" key={item.name}><div><strong>{item.name}</strong><small>{item.modality === "cardio" ? item.detail : `${item.sets} ${item.sets === 1 ? "serie" : "series"}${item.modality === "calisthenics" ? ` · mejor: ${item.detail}` : ""}${item.improved ? " · mejoraste" : ""}`}</small></div><span>{item.modality === "cardio" ? "" : item.modality === "calisthenics" ? `Próxima vez: ${item.next}` : `Próxima vez: ${weightLabel(item.nextStartWeightKg)}`}</span></div>)}</div><button className="button button-primary full-button" onClick={() => { setSummary(null); setPage("today"); }}>Listo</button></section></main>;
 
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat boot={boot} session={session} onSession={(next) => {
     applySession(next);
@@ -504,7 +511,7 @@ export default function Home() {
 }
 
 function CalendarListItem({ day }: { day: CalendarDay }) {
-  return <article className={`calendar-day-card ${day.isToday ? "today" : ""}`}><div className="calendar-date"><strong>{datePart(day.date)}</strong><span>{new Intl.DateTimeFormat("es-AR", { weekday: "short", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${day.date}T12:00:00`))}</span></div><div className="calendar-day-info">{day.done ? <><span className="day-done-label">HECHO</span><strong>{day.done.title}</strong><small>{day.done.sets} series · {new Intl.NumberFormat("es-AR").format(day.done.volumeKg)} kg</small></> : day.planned ? <><span className="day-plan-label">PLAN</span><strong>{day.plannedTitle}</strong><small>{day.isToday ? "Para hoy" : "Planificado"}</small></> : <><strong className="rest-label">Descanso</strong><small>Sin entrenamiento planificado</small></>}</div>{day.isToday && <span className="today-badge">HOY</span>}</article>;
+  return <article className={`calendar-day-card ${day.isToday ? "today" : ""}`}><div className="calendar-date"><strong>{datePart(day.date)}</strong><span>{new Intl.DateTimeFormat("es-AR", { weekday: "short", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${day.date}T12:00:00`))}</span></div><div className="calendar-day-info">{day.done ? <><span className="day-done-label">HECHO</span><strong>{day.done.title}</strong><small>{dayStats(day.done).join(" · ")}</small></> : day.plannedTitle ? <><span className="day-plan-label">PLAN</span><strong>{day.plannedTitle}</strong><small>{day.isToday ? "Para hoy" : "Planificado"}</small></> : <><strong className="rest-label">Descanso</strong><small>Sin entrenamiento planificado</small></>}</div>{day.isToday && <span className="today-badge">HOY</span>}</article>;
 }
 
 /** Dos tonos cortos al terminar el descanso. */

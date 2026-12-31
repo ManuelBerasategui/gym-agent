@@ -138,7 +138,7 @@ export function speechSupported(): boolean {
  * Grabar mientras se mantiene apretado (como WhatsApp). Escucha sin cortar en las pausas
  * y, al llamar a la función devuelta, entrega todo lo dicho junto. cancel=true descarta.
  */
-export function listenHold(onDone: (text: string) => void, onError?: (error: string) => void): (cancel?: boolean) => void {
+export function listenHold(onDone: (text: string) => void, onError?: (error: string) => void, onHeard?: () => void): (cancel?: boolean) => void {
   const Rec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
   if (!Rec) { onError?.("Este navegador no soporta voz. Probá con Chrome."); return () => {}; }
   const finals: string[] = []; let interim = ""; let holding = true; let cancelled = false; let delivered = false;
@@ -152,7 +152,9 @@ export function listenHold(onDone: (text: string) => void, onError?: (error: str
   const start = () => {
     rec = new Rec();
     rec.lang = "es-AR"; rec.continuous = true; rec.interimResults = true;
+    rec.onspeechstart = () => onHeard?.();
     rec.onresult = (e: any) => {
+      onHeard?.();
       interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript;

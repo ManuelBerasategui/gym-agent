@@ -1,3 +1,4 @@
+import { isTimed } from "@/lib/effort";
 import type { CoachContext, CoachRequest, CoachResponse } from "@/types/gym";
 
 const round = (n: number) => Math.round(n * 2) / 2; // múltiplos de 0,5 kg
@@ -31,9 +32,13 @@ export function decideAfterSet(ctx: CoachContext): CoachResponse {
   }
 
   if (current.modality === "calisthenics") {
-    if (feel === "easy") return { message: `Bien. Probá una repetición más la próxima serie: ${current.targetReps + 1}.`, next: { weightKg: 0, reps: current.targetReps + 1, restSeconds: Math.max(45, current.restSeconds - 10) }, source: "rules" };
-    if (feel === "hard" || missedReps) return { message: `Bajamos a ${Math.max(1, current.targetReps - 1)} repeticiones para mantener una buena técnica.`, next: { weightKg: 0, reps: Math.max(1, current.targetReps - 1), restSeconds: current.restSeconds + 20 }, source: "rules" };
-    return { message: `Bien. Mantenemos ${current.targetReps} repeticiones.`, next: { weightKg: 0, reps: current.targetReps, restSeconds: current.restSeconds }, source: "rules" };
+    if (isTimed(current)) {
+      const goal = feel === "easy" ? current.targetReps + 5 : feel === "hard" || missedReps ? Math.max(5, current.targetReps - 5) : current.targetReps;
+      return { message: goal > current.targetReps ? `Bien. Probá aguantar ${goal} segundos la próxima.` : goal < current.targetReps ? `Bajamos a ${goal} segundos para mantener una buena técnica.` : `Bien. Mantenemos ${goal} segundos.`, next: { weightKg: weight, reps: goal, restSeconds: current.restSeconds }, source: "rules" };
+    }
+    if (feel === "easy") return { message: `Bien. Probá una repetición más la próxima serie: ${current.targetReps + 1}.`, next: { weightKg: weight, reps: current.targetReps + 1, restSeconds: Math.max(45, current.restSeconds - 10) }, source: "rules" };
+    if (feel === "hard" || missedReps) return { message: `Bajamos a ${Math.max(1, current.targetReps - 1)} repeticiones para mantener una buena técnica.`, next: { weightKg: weight, reps: Math.max(1, current.targetReps - 1), restSeconds: current.restSeconds + 20 }, source: "rules" };
+    return { message: `Bien. Mantenemos ${current.targetReps} repeticiones.`, next: { weightKg: weight, reps: current.targetReps, restSeconds: current.restSeconds }, source: "rules" };
   }
 
   if (current.modality === "cardio") {

@@ -1,3 +1,4 @@
+import { nowDate } from "@/lib/clock";
 import type { ActivityKind, DayKey, TrainingDay, UserPrefs } from "@/types/gym";
 
 export const WEEK_DAYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -6,7 +7,7 @@ export const ACTIVITY_NAMES: Record<ActivityKind, string> = {
   bike_outdoor: "Bicicleta al aire libre", bike_fixed: "Bicicleta fija",
   cardio: "Cardio", calisthenics: "Calistenia",
 };
-export const argDate = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+export const argDate = (d = nowDate()) => d.toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
 export const shiftDate = (date: string, n: number) => {
   const d = new Date(date + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);

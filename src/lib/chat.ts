@@ -1,4 +1,8 @@
-import { ensureInverted, INVERTED, readGrip } from "@/lib/grip";
+import { argDate } from "@/lib/schedule-model";
+import { dayOffset, nowDate } from "@/lib/clock";
+import { INVERTED, readGrip } from "@/lib/grip";
+import { ensureNamed, ensureOwn } from "@/lib/own-exercises";
+import { planDayTurn, todayActivityTurn } from "@/lib/plan-day";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, addExerciseToSession } from "@/lib/gym";
 import { findTodaySession, startSession } from "@/lib/plan";
@@ -61,7 +65,7 @@ const GROUP_NAMES: Record<TemplateKey, string> = { push: "pecho, hombro y tríce
 
 const WEEK_KEYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 function setupDays(count: number): DayKey[] {
-  const today = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay();
+  const today = new Date(nowDate().toLocaleString("en-US", { timeZone: "America/Argentina/Buenos_Aires" })).getDay();
   const offsets = count <= 2 ? [0, 3] : count === 3 ? [0, 2, 4] : count === 4 ? [0, 1, 3, 5] : count === 5 ? [0, 1, 2, 4, 5] : count === 6 ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
   return offsets.map((offset) => WEEK_KEYS[(today + offset) % 7]);
 }
@@ -185,7 +189,7 @@ async function routineSetupTurn(text: string, state: ChatState, ctx: ChatContext
     return finishRoutineSetup({ ...state, routineSetup: next }, ctx);
   }
   if (state.asking === "setup_cardio_frequency") {
-    const count = /\b(dos|2)\b/.test(t) ? 2 : /\b(uno|una|1)\b/.test(t) ? 1 : null;
+    const count = /\b(dos|2)\b/.test(t) ? 2 : /\b(uno?|una|1)\b/.test(t) ? 1 : null;
     if (!count) return { reply: "Elegí uno o dos días de cardio por semana.", state, session: ctx.session };
     const prefs = await getPrefs();
     const baseDays = prefs.profile.daysPerWeek ?? 3;
@@ -319,11 +323,12 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext): P
       return turn ?? { reply: "Dale. ¿Con qué ejercicio arrancás?", state: { ...EMPTY_CHAT, asking: "building_first" }, session: started };
     }
   }
-  if (state.asking === "gym_today") {
+  const readyNow = !session && Boolean(brief.templateKey || brief.activity) && /^(?:(?:bueno|dale|listo|hola|che) )*(?:ya )?(?:arranco|arrancamos|arranquemos|empiezo|empezamos|empecemos|vamos|estoy en el (?:gym|gimnasio)|llegue(?: al (?:gym|gimnasio))?|estoy list[oa]|voy a entrenar|quiero entrenar|hoy entreno)(?: (?:ya|ahora|hoy|el entrenamiento|a entrenar|la rutina))*$/.test(t);
+  if (state.asking === "gym_today" || readyNow) {
     const bikeText = /\b(bici|bicicleta|correr|trote|caminar|nadar)\b/.test(t) && !/\b(voy|salgo|hago|estoy|arranco|empiezo)\b/.test(t) ? `voy a hacer ${text}` : text;
     const bike = await bikeTurn(bikeText, state, ctx);
     if (bike) return bike;
-    if (/^(si|dale|voy|obvio|de una|sí)$/.test(t) || /^si (voy|entreno|hoy|al gym)/.test(t)) {
+    if (readyNow || /^(si|dale|voy|obvio|de una|sí)$/.test(t) || /^si (voy|entreno|hoy|al gym)/.test(t)) {
       if (!brief.templateKey && !brief.activity) return { reply: "Dale. ¿Con qué ejercicio arrancás?", state: { ...EMPTY_CHAT, asking: "building_first" }, session: session ?? await createOpenSession("Entrenamiento libre") };
       const started = await startSession(brief.templateKey ?? undefined);
       const first = currentSessionExercise(started);
@@ -718,16 +723,25 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
   const grip = isQuestion(lastText) || (!reportsExercise(lastText) && parseRoutine(lastText).length >= 2) ? null : readGrip(lastText, state, ctx.session);
   if (grip && "ask" in grip) return { reply: grip.ask, state: grip.state, session: ctx.session };
   if (grip) {
-    if (grip.text.includes(INVERTED)) await ensureInverted();
+    if (grip.text.includes(INVERTED)) await ensureOwn(INVERTED);
     lastText = grip.text;
     if (state.asking === "grip_confirm") state = EMPTY_CHAT;
   }
-  const adaptive = await bookingTurn(lastText, state, ctx) ?? await adaptiveTurn(lastText, state, ctx);
+  if (!isQuestion(lastText)) await ensureNamed(lastText);
+  const booking = await bookingTurn(lastText, state, ctx);
+  if (booking) return booking;
+  const day = await planDayTurn(lastText, state, ctx, storeRoutine) ?? await todayActivityTurn(lastText, state, ctx);
+  if (day) return day;
+  // Si cambió de tema, el día que se estaba armando ya quedó guardado.
+  if (state.asking === "plan_day" && !isQuestion(lastText)) state = EMPTY_CHAT;
+  const adaptive = await adaptiveTurn(lastText, state, ctx);
   if (adaptive) return adaptive;
   const startGroup = await startGroupRoutine(lastText, ctx.session, state);
   if (startGroup) return startGroup;
   const sent = [...messages.slice(0, -1), { role: "user" as const, text: lastText }];
-  const { data, error } = await supabase.functions.invoke("coach", { body: { messages: sent, context: await coachContext(state, ctx) } });
+  const { data, error } = await supabase.functions.invoke("coach", { body: dayOffset()
+    // En el día de prueba va con otro nombre: una versión del coach que no sepa de fechas lo rechaza en vez de tocar el entrenamiento de hoy.
+    ? { turns: sent, day: argDate(), context: await coachContext(state, ctx) } : { messages: sent, context: await coachContext(state, ctx) } });
   if (!error && data?.reply) {
     if (data.finished) {
       const open = ctx.session ?? null;

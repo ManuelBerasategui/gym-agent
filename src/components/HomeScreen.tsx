@@ -1,8 +1,9 @@
 "use client";
 
+import { dayStats } from "@/lib/effort";
 import { useEffect, useState } from "react";
 import { countedExercises, isOpenSession } from "@/lib/adaptive";
-import { musclesOf } from "@/lib/agent";
+import { dayMuscles } from "@/lib/agent";
 import { getFoodDiary } from "@/lib/food";
 import { acceptProposal, dismissProposal, getProposal } from "@/lib/proposals";
 import type { AgentBoot, CoachProposal, Session } from "@/types/gym";
@@ -108,8 +109,8 @@ export default function HomeScreen({ boot, session, name, features, busy, onLoad
       <div className={css.blockHead}><h3>Últimos entrenamientos</h3>{features.history && <button onClick={() => onNavigate("history")}>Ver todo</button>}</div>
       {boot.recent.map((h) => <div className={css.recentRow} key={h.date}>
         <span className={css.recentDate}>{shortDate(h.date)}</span>
-        <div><strong>{h.title}</strong><span className={css.chips}>{musclesOf(h.title).map((m) => <em key={m}>{m}</em>)}</span></div>
-        <small>{h.sets} series</small>
+        <div><strong>{h.title}</strong><span className={css.chips}>{dayMuscles(h).map((m) => <em key={m}>{m}</em>)}</span></div>
+        <small>{h.cardioSets === h.sets ? dayStats(h).at(-1) : dayStats(h)[0]}</small>
       </div>)}
     </section>}
 
