@@ -1,4 +1,5 @@
-.bar { position:sticky; z-index:60; top:0; box-sizing:border-box; display:flex; align-items:center; gap:8px; height:calc(58px + env(safe-area-inset-top)); width:100%; max-width:430px; margin:0 auto; padding:max(8px, env(safe-area-inset-top)) 12px 8px; background:#1c2630; color:#fff; }
+/* Por debajo de cualquier ventana (desde 10): nunca puede tapar un botón de cerrar. */
+.bar { position:sticky; z-index:5; top:0; box-sizing:border-box; display:flex; align-items:center; gap:8px; height:calc(58px + env(safe-area-inset-top)); width:100%; max-width:430px; margin:0 auto; padding:max(8px, env(safe-area-inset-top)) 12px 8px; background:#1c2630; color:#fff; }
 .bar div { flex:1; min-width:0; }
 .bar strong { display:block; font-size:13px; line-height:1.3; }
 .bar small { display:block; font-size:11px; line-height:1.25; opacity:.8; }

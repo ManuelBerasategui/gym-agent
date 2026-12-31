@@ -67,6 +67,14 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const initialPrompted = useRef(false);
   const today = useRef(boot.brief.date);
   useEffect(() => { if (messages.length && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [messages, busy, state.asking]);
+  // Si aparecen botones o el teclado achica el chat, el último mensaje sigue a la vista.
+  useEffect(() => {
+    const box = scroll.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => { box.scrollTop = box.scrollHeight; });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
