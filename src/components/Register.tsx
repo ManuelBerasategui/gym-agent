@@ -23,7 +23,7 @@ export default function Register({ initialName, onCreated, onSignedIn }: { initi
   const submit = (event: React.FormEvent) => { event.preventDefault(); void run(async () => {
     if (!fresh) { await signIn(email, dni); await onSignedIn(); return; }
     if (!name.trim()) throw new Error("Elegí un nombre de usuario.");
-    if (await register(email, dni)) { onCreated(name.trim()); return; }
+    if (await register(name, email, dni)) { onCreated(name.trim()); return; }
     setMode("sign-in"); setNotice("Te mandamos un email. Tocá el enlace para confirmarlo y después entrá acá con tu DNI.");
   }); };
   const forgot = () => void run(async () => {

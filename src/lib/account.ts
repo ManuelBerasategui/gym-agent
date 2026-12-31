@@ -21,18 +21,25 @@ export async function hasAccount(): Promise<boolean> {
   return Boolean(data.session && !data.session.user.is_anonymous);
 }
 
+/** Nombre elegido al crear la cuenta. Viaja con la cuenta: sigue ahí aunque entre después o desde otro celular. */
+export async function accountName(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  return user && !user.is_anonymous ? String(user.user_metadata?.name ?? "").trim().slice(0, 40) : "";
+}
+
 /** Crea la cuenta. Devuelve false si falta confirmar el email. Si ya venía usando la app sin cuenta, conserva lo cargado. */
-export async function register(email: string, dni: string): Promise<boolean> {
+export async function register(name: string, email: string, dni: string): Promise<boolean> {
   if (!email.trim()) throw new Error("Escribí tu email.");
   if (!validDni(dni)) throw new Error("Revisá el DNI: tiene que tener 7 u 8 números.");
-  const mail = email.trim().toLowerCase(), password = secret(dni), emailRedirectTo = window.location.origin;
+  const mail = email.trim().toLowerCase(), password = secret(dni), emailRedirectTo = window.location.origin, profile = { name: name.trim().slice(0, 40) };
   const { data: now } = await supabase.auth.getSession();
   if (now.session?.user.is_anonymous) {
-    const { data, error } = await supabase.auth.updateUser({ email: mail, password }, { emailRedirectTo });
+    const { data, error } = await supabase.auth.updateUser({ email: mail, password, data: profile }, { emailRedirectTo });
     if (error) throw error;
     return data.user?.email?.toLowerCase() === mail;
   }
-  const { data, error } = await supabase.auth.signUp({ email: mail, password, options: { emailRedirectTo } });
+  const { data, error } = await supabase.auth.signUp({ email: mail, password, options: { emailRedirectTo, data: profile } });
   if (error) throw error;
   // Con confirmación por email, Supabase no avisa que ya existe: devuelve un usuario sin identidades.
   if (!data.session && data.user?.identities?.length === 0) throw new Error("User already registered");

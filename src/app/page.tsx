@@ -15,7 +15,7 @@ import ClassesScreen from "@/components/ClassesScreen";
 import CoachChat from "@/components/CoachChat";
 import AccountAccess from "@/components/AccountAccess";
 import Register from "@/components/Register";
-import { hasAccount } from "@/lib/account";
+import { accountName, hasAccount } from "@/lib/account";
 import FoodScreen from "@/components/FoodScreen";
 import Landing from "@/components/Landing";
 import { BottomNav, featuresOf, TopBar, type AppPage, type Features } from "@/components/AppShell";
@@ -80,6 +80,9 @@ export default function Home() {
   const [registered, setRegistered] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [surveyStep, setSurveyStep] = useState(0);
+  // Quien eligió su nombre al crear la cuenta empieza la encuesta en la segunda pregunta.
+  const [named, setNamed] = useState(false);
+  const skipName = (name: string) => { if (!name) return; setNamed(true); setSurveyStep(1); setSurvey((current) => ({ ...current, name })); };
   const [survey, setSurvey] = useState<Survey>(INITIAL_SURVEY);
   const [surveyError, setSurveyError] = useState("");
   const [surveySaving, setSurveySaving] = useState(false);
@@ -128,7 +131,7 @@ export default function Home() {
         } else if (demoRequested()) setSurveyDone(true);
       } catch { /* Si el navegador no permite guardar localmente, mostramos la encuesta. */ }
       setRecovering(RECOVERING);
-      void hasAccount().then(setRegistered).catch(() => undefined).finally(() => setSurveyChecked(true));
+      void hasAccount().then(async (has) => { if (has) skipName(await accountName()); setRegistered(has); }).catch(() => undefined).finally(() => setSurveyChecked(true));
       setAlertsOn(typeof Notification !== "undefined" && Notification.permission === "granted");
     }, 0);
     return () => window.clearTimeout(timer);
@@ -368,8 +371,8 @@ export default function Home() {
   /** Entró con una cuenta que ya existe: si tiene la encuesta hecha, no se la repite (ni se le pisa la semana). */
   async function openAccount() {
     const { profile } = await getPrefs();
+    if (!profile.name) { skipName(await accountName()); setRegistered(true); return; }
     setRegistered(true);
-    if (!profile.name) return;
     const known: Survey = { ...INITIAL_SURVEY, name: profile.name, heightCm: String(profile.heightCm ?? ""), weightKg: String(profile.weightKg ?? "") };
     try { window.localStorage.setItem("gym-agent-onboarding-v1", JSON.stringify(known)); } catch { /* Sigue en esta sesión. */ }
     setSurvey(known); setLoading(true); setSurveyDone(true);
@@ -412,8 +415,8 @@ export default function Home() {
     const heading = ["¿Cómo te llamás?", "¿Qué querés conseguir?", "¿Qué tipo de entrenamiento hacés?", "¿Cuántos días pensás venir?", "¿Cuánto medís y cuánto pesás?", "¿Qué querés usar?"][surveyStep];
     const features = survey.features ?? INITIAL_SURVEY.features!;
     return <main className="phone-app survey-app">
-      <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="survey-counter">{surveyStep + 1} / {SURVEY_STEPS}</span></header>
-      <div className="survey-progress"><span style={{ width: `${((surveyStep + 1) / SURVEY_STEPS) * 100}%` }} /></div>
+      <header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span><span className="survey-counter">{surveyStep + 1 - Number(named)} / {SURVEY_STEPS - Number(named)}</span></header>
+      <div className="survey-progress"><span style={{ width: `${((surveyStep + 1 - Number(named)) / (SURVEY_STEPS - Number(named))) * 100}%` }} /></div>
       <section className="survey-content"><p className="section-kicker">PARA ACOMPAÑARTE MEJOR</p><h1>{heading}</h1>
         {surveyStep === 0 && <input className={css.nameInput} value={survey.name} maxLength={40} autoFocus autoComplete="given-name" placeholder="Tu nombre" aria-label="Tu nombre" onChange={(event) => setSurvey((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") void submitSurvey(); }} />}
         {surveyStep === 5 && <div className={css.features}><label className={css.feature}><input type="checkbox" checked disabled /><span><strong>Registrar entrenamientos</strong><small>Siempre incluido: tu rutina, series y pesos.</small></span></label>{FEATURE_OPTIONS.map((option) => <label className={css.feature} key={option.key}><input type="checkbox" checked={features[option.key]} onChange={(event) => setSurvey((current) => ({ ...current, features: { ...features, [option.key]: event.target.checked } }))} /><span><strong>{option.title}</strong><small>{option.copy}</small></span></label>)}</div>}
@@ -438,7 +441,7 @@ export default function Home() {
         )}
         {surveyStep === 4 && <div className="measure-fields"><label><span>ALTURA</span><div><input inputMode="numeric" type="number" placeholder="170" value={survey.heightCm} onChange={(event) => setSurvey((current) => ({ ...current, heightCm: event.target.value }))} /><b>cm</b></div></label><label><span>PESO</span><div><input inputMode="decimal" type="number" placeholder="70" value={survey.weightKg} onChange={(event) => setSurvey((current) => ({ ...current, weightKg: event.target.value }))} /><b>kg</b></div></label></div>}
         {surveyError && <p className="inline-error" role="alert">{surveyError}</p>}
-        <div className="survey-actions">{surveyStep > 0 && <button className="button button-secondary" disabled={surveySaving} onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" disabled={surveySaving} onClick={() => void submitSurvey()}>{surveySaving ? "Guardando…" : surveyStep === SURVEY_STEPS - 1 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
+        <div className="survey-actions">{surveyStep > Number(named) && <button className="button button-secondary" disabled={surveySaving} onClick={() => { setSurveyStep((step) => step - 1); setSurveyError(""); }}>Atrás</button>}<button className="button button-primary full-button" disabled={surveySaving} onClick={() => void submitSurvey()}>{surveySaving ? "Guardando…" : surveyStep === SURVEY_STEPS - 1 ? "Empezar" : "Seguir"} <span aria-hidden="true">→</span></button></div>
         <p className="survey-footnote">{surveyStep === 5 ? "Podés activar o desactivar funciones cuando quieras desde tu perfil." : "Podés cambiar estas opciones cuando quieras."}</p>
       </section>
     </main>;
@@ -447,7 +450,7 @@ export default function Home() {
   if (!surveyChecked) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><div className="loading-state"><span className="loading-mark" /><p>Un segundo…</p></div></main>;
   if (recovering) return <main className="phone-app survey-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><section className="survey-content"><AccountAccess recovering /><button className="button button-primary full-button" onClick={() => { window.location.href = window.location.pathname; }}>Ir a la app</button></section></main>;
   if (!surveyDone && !started) return <Landing onStart={() => { setStarted(true); window.scrollTo(0, 0); }} />;
-  if (!surveyDone && !registered) return <Register initialName={survey.name} onSignedIn={openAccount} onCreated={(name) => { setSurvey((current) => ({ ...current, name })); setRegistered(true); setSurveyStep(1); window.scrollTo(0, 0); }} />;
+  if (!surveyDone && !registered) return <Register initialName={survey.name} onSignedIn={openAccount} onCreated={(name) => { skipName(name); setRegistered(true); window.scrollTo(0, 0); }} />;
   if (!surveyDone) return renderSurvey();
   if (loading && !boot) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><div className="loading-state"><span className="loading-mark" /><p>Cargando tu día…</p></div></main>;
   if (error && !boot) return <main className="phone-app"><header className="app-header"><span className="wordmark">GYM<span>AGENT</span></span></header><section className="empty-state"><span className="state-icon">!</span><p className="section-kicker">NO PUDIMOS CARGARLO</p><h1>Probemos de nuevo.</h1><p className="state-copy">{error}</p><button className="button button-primary full-button" onClick={() => { setError(""); setLoading(true); setBootAttempt((attempt) => attempt + 1); }}>Reintentar</button></section></main>;
