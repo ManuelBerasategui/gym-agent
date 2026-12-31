@@ -1,3 +1,4 @@
+import { ensureInverted, INVERTED, readGrip } from "@/lib/grip";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, swapExercise, addExerciseToSession } from "@/lib/gym";
 import { findTodaySession, startSession } from "@/lib/plan";
@@ -6,7 +7,7 @@ import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
 import { BUILDING_TITLE, countedExercises, currentSessionExercise, fixDictation, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
-import { createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
+import { activateExercise, createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
 import { isNo, isQuestion, isYes, mentionsPain } from "@/lib/workout-parse";
 import { closeReply, workoutTurn } from "@/lib/workout-turn";
 import type { AgentBoot, ChatMessage, ChatState, DailyBrief, DayKey, ParsedRoutineItem, Routine, Session, TemplateKey, UserPrefs, VoiceEntry } from "@/types/gym";
@@ -713,7 +714,14 @@ async function coachContext(state: ChatState, ctx: ChatContext) {
  */
 export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx: ChatContext): Promise<ChatResult> {
   await ensureAuth();
-  const lastText = fixDictation(messages[messages.length - 1]?.text ?? "");
+  let lastText = fixDictation(messages[messages.length - 1]?.text ?? "");
+  const grip = isQuestion(lastText) || (!reportsExercise(lastText) && parseRoutine(lastText).length >= 2) ? null : readGrip(lastText, state, ctx.session);
+  if (grip && "ask" in grip) return { reply: grip.ask, state: grip.state, session: ctx.session };
+  if (grip) {
+    if (grip.text.includes(INVERTED)) await ensureInverted();
+    lastText = grip.text;
+    if (state.asking === "grip_confirm") state = EMPTY_CHAT;
+  }
   const adaptive = await bookingTurn(lastText, state, ctx) ?? await adaptiveTurn(lastText, state, ctx);
   if (adaptive) return adaptive;
   const startGroup = await startGroupRoutine(lastText, ctx.session, state);
@@ -729,7 +737,14 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
     }
     // Una pregunta en el medio no borra lo que se estaba completando.
     if (!data.changed) return { reply: data.reply, state, session: ctx.session };
-    const session = await findTodaySession(), now = currentSessionExercise(session);
+    let session = await findTodaySession();
+    // Si la IA sumó un ejercicio pero lo dejó al final de la lista, pasa a ser el actual: es el que va a hacer.
+    const added = session?.exercises.filter((e) => !e.sets.length && !ctx.session?.exercises.some((x) => x.id === e.id)) ?? [];
+    if (session && ctx.session?.id === session.id && added.length === 1 && currentSessionExercise(session)?.id !== added[0].id) {
+      if (isOpenSession(session)) await supabase.from("session_exercises").update({ target_sets: 0 }).eq("id", added[0].id);
+      session = (await activateExercise(session, added[0].exercise)).session;
+    }
+    const now = currentSessionExercise(session);
     // Si la IA fue la que puso el primer ejercicio, la entrada en calor se pregunta igual.
     const picked = session && now && now.exercise.id !== currentSessionExercise(ctx.session)?.exercise.id && shouldAskWarmup(session, now) && !/\?/.test(data.reply);
     return picked ? { reply: `${data.reply} ${WARMUP_QUESTION}`, state: { ...EMPTY_CHAT, asking: "warmup_confirm" }, session } : { reply: data.reply, state: EMPTY_CHAT, session };

@@ -16,7 +16,7 @@ const VIDEOS: Record<string, string> = {
   "Press francés": "l3rHYPtMUo8", "Fondos en paralelas": "4LA1kF7yCGo", "Fondos en máquina": "OChuGyCSC7U",
   "Curl de bíceps": "JnLFSFurrqQ", "Curl de bíceps con barra": "JnLFSFurrqQ", "Curl de bíceps con mancuernas": "iixND1P2lik",
   "Curl de bíceps en polea": "opFVuRi_3b8", "Curl martillo": "XOEL4MgekYE",
-  "Jalón al pecho": "EUIri47Epcg", "Jalón al pecho agarre ancho": "YCKPD4BSD2E", "Jalón al pecho agarre neutro": "--utaPT7XYQ", "Jalón agarre cerrado": "GRHLNfmr_oI",
+  "Jalón al pecho": "EUIri47Epcg", "Jalón al pecho agarre ancho": "YCKPD4BSD2E", "Jalón al pecho agarre neutro": "--utaPT7XYQ", "Jalón agarre cerrado": "GRHLNfmr_oI", "Jalón al pecho agarre cerrado invertido": "VprlTxpB1rk",
   "Dominadas asistidas": "8ygapPMYK1I", "Crunch en polea": "6GMKPQVERzw",
   "Remo sentado": "UCXxvVItLoM", "Remo en polea baja": "UCXxvVItLoM", "Remo con barra": "6FZHJGzMFEc", "Remo con barra T": "yPis7nlbqdY",
   "Remo con mancuerna": "DMo3HJoawrU", "Remo en máquina": "_FrrYQxA6kc", "Remo invertido": "KOaCM1HMwU0",

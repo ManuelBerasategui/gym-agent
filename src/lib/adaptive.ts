@@ -85,7 +85,7 @@ export function findExercise(text: string, catalog: Exercise[], session: Session
 
 /** Corrige lo que el dictado del celular suele escuchar mal: "recién hice" llega como "resiste". */
 export function fixDictation(text: string): string {
-  return text.replace(/(^|\s)(?:resist(?:e|i|í|io|ió|o)|resi[eé]n)(?=\s|$)/gi, (match, space: string) => /resi[eé]n/i.test(match) ? `${space}recién` : `${space}recién hice`);
+  return text.replace(/^(\s*)[sa]h?ora(?=\s)/i, "$1ahora").replace(/(^|\s)(?:resist(?:e|i|í|io|ió|o)|resi[eé]n)(?=\s|$)/gi, (match, space: string) => /resi[eé]n/i.test(match) ? `${space}recién` : `${space}recién hice`);
 }
 
 /** Sesión en la que el usuario va mostrando su rutina mientras entrena. */

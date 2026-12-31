@@ -5,6 +5,8 @@ import type { Exercise, RoutineItem, Session, SessionExercise, TemplateKey } fro
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 let catalogCache: { at: number; items: Exercise[] } | null = null;
+/** Después de crear un ejercicio propio, el próximo pedido lo trae. */
+export function forgetCatalog(): void { catalogCache = null; }
 /** Catálogo de ejercicios, guardado un minuto para no pedirlo en cada mensaje. */
 export async function loadCatalog(): Promise<Exercise[]> {
   if (catalogCache && Date.now() - catalogCache.at < 60000) return catalogCache.items;

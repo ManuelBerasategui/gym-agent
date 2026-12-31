@@ -51,3 +51,10 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - El texto de `supabase/functions/coach/index.ts` sobre el código ya está publicado (coach v20, 30/12).
 - **Registro al empezar** (`Register.tsx`, `src/lib/account.ts`): usuario, email y DNI antes de la encuesta. Entrar con una cuenta existente saltea la encuesta. Requiere apagar "Confirm email" en Supabase (Authentication > Sign In / Providers > Email); si queda prendido, el socio tiene que confirmar el email antes de entrar.
 - **Entrada en calor** (31/12): se pregunta una vez por día, al elegir el primer ejercicio y ANTES de la primera serie (`shouldAskWarmup`), en el chat y en la pantalla de entrenamiento. Pide repeticiones y peso, se guarda con `is_warmup` y no cuenta como serie, no pide "¿Cómo salió?" ni cambia el peso objetivo.
+
+## Jalón cerrado invertido y pantalla del chat (31/12/2026)
+
+- `src/lib/grip.ts`: "jalón agarre cerrado" pregunta si es con palmas hacia uno o enfrentadas; "al revés / invertido / supino" va directo. El invertido se crea como ejercicio propio del usuario la primera vez (no hay migración).
+- Si la IA suma un ejercicio y lo deja al final de la lista, `sendToCoach` lo pone como actual.
+- Chat sobre el entrenamiento: la página de atrás queda fija y el panel sigue `visualViewport`. Falta confirmarlo en un iPhone real.
+- `supabase/functions/coach/index.ts`: `swap_exercise` deja el ejercicio nuevo como actual. **Sin desplegar**, requiere OK del dueño; la app ya lo compensa.

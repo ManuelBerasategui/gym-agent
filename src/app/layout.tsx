@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { ReactNode } from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   icons: { icon: "/icon.svg", apple: "/apple-icon.png" },
   appleWebApp: { capable: true, title: "Gym Agent" },
 };
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f0f3f8" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

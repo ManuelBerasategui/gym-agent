@@ -43,6 +43,29 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   const hold = useRef<{ stop: (cancel?: boolean) => void; at: number; x: number; y: number; cancel: boolean } | null>(null);
   const [holdHint, setHoldHint] = useState("");
   const scroll = useRef<HTMLDivElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const embedded = Boolean(onClose);
+  // Chat abierto sobre el entrenamiento: la pantalla de atrás queda quieta y el chat ocupa solo lo visible.
+  // En iPhone, el teclado y la barra de Safari corren la página y dejaban el chat desplazado.
+  useEffect(() => {
+    const panel = wrap.current?.parentElement;
+    if (!embedded || !panel) return;
+    const body = document.body, top = window.scrollY, before = body.style.cssText, view = window.visualViewport;
+    body.style.cssText = `${before};position:fixed;top:${-top}px;left:0;right:0;width:100%;overflow:hidden`;
+    const fit = () => {
+      const phone = window.matchMedia("(max-width:759px)").matches;
+      panel.style.height = phone && view ? `${view.height}px` : "";
+      panel.style.top = phone && view ? `${view.offsetTop}px` : "";
+      panel.style.bottom = phone && view ? "auto" : "";
+      if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    };
+    fit();
+    view?.addEventListener("resize", fit); view?.addEventListener("scroll", fit);
+    return () => {
+      view?.removeEventListener("resize", fit); view?.removeEventListener("scroll", fit);
+      body.style.cssText = before; window.scrollTo(0, top);
+    };
+  }, [embedded]);
   const input = useRef<HTMLInputElement>(null);
   const storeKey = useRef<string | null>(null);
   const initialPrompted = useRef(false);
@@ -186,7 +209,7 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   }
 
   return (
-    <div className={`${css.wrap} ${onClose ? css.embedded : ""}`}>
+    <div ref={wrap} className={`${css.wrap} ${onClose ? css.embedded : ""}`}>
       {onClose ? <header className={css.embeddedHeader}>
         <div>{current && <p>{current.exercise.name} · {current.targetSets ? `${current.sets.length} de ${current.targetSets}` : current.sets.length} series</p>}</div>
         <button type="button" onClick={onClose} aria-label="Cerrar coach">×</button>
@@ -274,6 +297,10 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         {state.asking === "building_today" && <div className={css.chips}>
           <button disabled={busy} onClick={() => void send("Sí, bajo hoy")}>Sí, bajo hoy</button>
           <button disabled={busy} onClick={() => void send("Hoy no")}>Hoy no</button>
+        </div>}
+        {state.asking === "grip_confirm" && <div className={css.chips} aria-label="Elegir agarre">
+          <button disabled={busy} onClick={() => void send("Palmas hacia mí")}>Palmas hacia mí</button>
+          <button disabled={busy} onClick={() => void send("Enfrentadas")}>Enfrentadas</button>
         </div>}
         {state.asking === "warmup_confirm" && <div className={css.chips} aria-label="Confirmar entrada en calor">
           <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>

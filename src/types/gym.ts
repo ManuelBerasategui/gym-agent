@@ -277,13 +277,15 @@ export type BikeDraft = {
 export type ChatState = {
   bikeDraft?: BikeDraft;
   bookingDate?: string;
+  /** Frase que espera saber de qué agarre habla. */
+  gripText?: string;
   bookingTime?: number;
   bookingType?: "musculacion" | "funcional" | "boxing";
   routineSetup?: { gym?: boolean; mode?: "plan" | "existing"; split?: "full" | "split"; groups?: TemplateKey[]; extras?: ("cardio" | "calisthenics")[]; cardioType?: "run" | "bike"; weeklyDays?: number; extraDraft?: { exerciseIds: string[]; daysPerWeek?: number } };
   bikeRepeat?: { day: DayKey; time: string; activity: "bike_outdoor" | "bike_fixed" };
   /** Registro a medio completar: el agente está esperando un dato. */
   pending: VoiceEntry | null;
-  asking: "booking_time" | "set_details" | "setup_start" | "building_today" | "building_first" | "gym_today" | "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_cardio_frequency" | "setup_cardio_choice" | "setup_schedule" | "setup_exercise_choice" | "setup_routine_details" | "setup_existing_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "warmup_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
+  asking: "booking_time" | "set_details" | "setup_start" | "building_today" | "building_first" | "gym_today" | "bike_repeat" | "setup_gym" | "setup_split" | "setup_extras" | "setup_extra_details" | "setup_cardio_frequency" | "setup_cardio_choice" | "setup_schedule" | "setup_exercise_choice" | "setup_routine_details" | "setup_existing_details" | "setup_variety" | "routine_ready" | "finish_confirm" | "bike_variant" | "cardio_duration" | "cardio_distance" | "cardio_tracking" | "exercise" | "weight" | "reps" | "warmup_confirm" | "grip_confirm" | "reset_routine" | "routine_group" | "routine_exercises" | "routine_limitations" | "routine_limitation_details" | null;
   resetRoutineKey?: TemplateKey;
   /** Rutina dictada que espera saber de qué grupo es. */
   routineDraft?: { items: ParsedRoutineItem[]; days: DayKey[]; today: boolean; key?: TemplateKey; limitationDetails?: boolean } | null;

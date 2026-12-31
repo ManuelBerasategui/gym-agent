@@ -8,6 +8,7 @@ const { countedExercises, currentSessionExercise, fixDictation, shouldAskWarmup,
 const { parseWhen } = await import("../src/lib/booking-chat.ts");
 const { bookClass, cancelClass, classesOn, myClasses } = await import("../src/lib/classes.ts");
 const { memberAlert } = await import("../src/lib/member-alerts.ts");
+const { INVERTED, NEUTRAL, readGrip } = await import("../src/lib/grip.ts");
 const { exerciseVideo } = await import("../src/lib/exercise-videos.ts");
 
 const today = "2026-12-30"; // miércoles
@@ -97,4 +98,17 @@ test("reserva y cancela clases de muestra", () => {
 test("ninguna clase supera su cupo", () => {
   const now = new Date("2026-12-30T06:00:00-03:00");
   for (const sede of ["Village", "Abasto", "Lourdes", "Rioja", "Black"]) for (const c of classesOn(sede, today, now)) assert.ok(c.booked >= 0 && c.booked <= c.capacity, c.id);
+});
+
+test("distingue el jalón cerrado con palmas hacia uno del de palmas enfrentadas", () => {
+  const none = { pending: null, asking: null };
+  const read = (text, state = none) => readGrip(text, state, null);
+  assert.equal(read("ahora hago jalon al pecho agarre cerrado y al revés").text, `ahora hago ${INVERTED}`);
+  assert.equal(read("hice 10 con 42,5 en jalón supino").text, `hice 10 con 42,5 en ${INVERTED}`);
+  assert.equal(read("voy con jalón con agarre neutro cerrado").text, `voy con ${NEUTRAL}`);
+  const asked = read("Ahora hago jalon al pecho agarre cerrado");
+  assert.equal(asked.state.asking, "grip_confirm");
+  assert.equal(read("Palmas hacia mí", asked.state).text, `ahora hago ${INVERTED}`);
+  assert.equal(read("Enfrentadas", asked.state).text, `ahora hago ${NEUTRAL}`);
+  for (const text of ["voy a hacer jalón al pecho", "jalón al pecho agarre ancho", "press banca agarre cerrado"]) assert.equal(read(text), null);
 });

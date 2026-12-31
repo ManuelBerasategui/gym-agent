@@ -170,7 +170,7 @@ Deno.serve(async (req) => {
         const se = s?.session_exercises.find((x: any) => x.exercise_id === from.id);
         if (!se) throw new Error("Ese ejercicio no está en la rutina de hoy");
         if (se.sets.length) { // ya tiene series: se conserva lo hecho y se agrega el nuevo
-          must(await db.from("session_exercises").insert(row(s, to, s.session_exercises.length + 1, { sets: Math.max(1, se.target_sets - se.sets.length) })));
+          must(await db.from("session_exercises").insert(row(s, to, Math.min(0, ...s.session_exercises.map((x: any) => Number(x.position))) - 1, { sets: isOpen(s) ? undefined : Math.max(1, se.target_sets - se.sets.length) })));
           must(await db.from("session_exercises").update({ target_sets: se.sets.length }).eq("id", se.id));
         } else must(await db.from("session_exercises").update({ exercise_id: to.id, target_weight_kg: lastWeight(to.name) ?? to.default_weight_kg, rest_seconds: to.rest_seconds }).eq("id", se.id));
         return "ok";
