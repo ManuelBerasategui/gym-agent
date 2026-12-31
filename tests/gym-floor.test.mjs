@@ -8,6 +8,7 @@ const { countedExercises, currentSessionExercise, fixDictation, shouldAskWarmup,
 const { parseWhen } = await import("../src/lib/booking-chat.ts");
 const { bookClass, cancelClass, classesOn, myClasses } = await import("../src/lib/classes.ts");
 const { memberAlert } = await import("../src/lib/member-alerts.ts");
+const { discountIn, offerText, outcome, recentlyContacted } = await import("../src/lib/offers.ts");
 const { INVERTED, NEUTRAL, readGrip } = await import("../src/lib/grip.ts");
 const { exerciseVideo } = await import("../src/lib/exercise-videos.ts");
 
@@ -63,6 +64,22 @@ test("avisa al profe por la razón correcta", () => {
   assert.equal(kind({ stalled: ["Press banca"], improving: 0 }), "stalled");
   assert.equal(kind({ visits30: 3 }), "dropping");
   assert.match(memberAlert({ ...member, lastVisit: "2026-12-18" }, today, 10, "Training Center").reason, /12 días/);
+});
+
+test("ofertas: el texto, a quién no insistirle y quién volvió", () => {
+  const m = (patch) => ({ userId: "1", name: "Juan Pérez", photo: null, shares: true, joinedAt: "2026-01-01T12:00:00Z", lastVisit: "2026-10-29", visits30: 0, visitsPrev30: 0, nextVisit: null, stalled: [], improving: 0, following: false, lastMessageAt: null, ...patch });
+  assert.match(memberAlert(m({}), today, 10, "Training Center").reason, /No viene hace 2 meses/);
+  const body = offerText("Juan Pérez", "Training Center", 20, 15, "2026-12-30");
+  assert.equal(body, "Juan, te extrañamos en Training Center. Si volvés antes del 14/1, tenés 20% de descuento en la próxima cuota. Mostrá este mensaje en recepción.");
+  assert.ok(offerText("N".repeat(40), "G".repeat(80), 50, 30, today).length <= 300, "entra en el mensaje");
+  assert.equal(discountIn(body), 20); assert.equal(discountIn("Hola, ¿venís?"), null);
+  const now = Date.parse("2026-12-30T12:00:00Z");
+  assert.deepEqual([null, "2026-12-20T12:00:00Z", "2026-11-01T12:00:00Z"].map((lastMessageAt) => recentlyContacted(m({ lastMessageAt }), now)), [false, true, false]);
+  const got = (patch, read = false, t = "2026-12-30", on = "2026-12-20") => outcome({ sentAt: "", read }, m(patch), on, t).label;
+  assert.equal(got({}), "Sin leer"); assert.equal(got({}, true), "Lo leyó");
+  assert.equal(got({ lastVisit: "2026-12-20" }), "Sin leer", "el mismo día no cuenta como vuelta");
+  assert.equal(got({ lastVisit: "2026-12-22" }), "Volvió"); assert.equal(got({ nextVisit: "2026-12-31T12:00:00Z" }), "Reservó");
+  assert.equal(got({}, true, "2027-01-30"), "No volvió");
 });
 
 test("cada video apunta a un ejercicio", () => {

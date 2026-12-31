@@ -92,3 +92,10 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - Inicio: día, plan con sus ejercicios, reservar, rutina y comida. Las mejoras van en la campana (`DayProposals`).
 - `startSession` podía dejar una sesión sin ejercicios en días de actividad: corregido; una sesión vacía se rehace (`isStuckSession`).
 - Calendario: cada día abre `DaySheet`. Correr y bici al aire libre abren el mapa solos, una vez.
+
+## Panel del dueño: ofertas para quien dejó de venir (claude, 31/12/2026)
+- "Mis socios" (rol `admin`): descuento a uno o varios ausentes (`OfferSheet`, `src/lib/offers.ts`). Viaja por `send_gym_message`: aviso al celular y tarjeta en el inicio. Sin cambios de base.
+- "Enviados": qué se mandó y si la persona volvió. Una visita cuenta por reserva, o por entrenamiento si el socio lo comparte.
+- El resumen de ausentes al equipo ahora sale los lunes a las 9, no todos los días.
+- En cuentas de pruebas el panel muestra socios inventados (`src/lib/demo-gym.ts`) y no manda nada.
+- El descuento es un texto: la app no toca cobros ni valida que se use.

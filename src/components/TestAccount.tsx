@@ -20,6 +20,7 @@ export default function TestAccount({ onEnable }: { onEnable: () => Promise<stri
     {note && <p role="status">{note}</p>}
     <button type="button" disabled={busy} onClick={load}>{busy ? "Un segundo…" : sure ? "Sí, borrar y cargar" : `Cargar ${HISTORY_DAYS} días de entrenamiento`}</button>
     {sure && !busy && <button type="button" onClick={() => { setSure(false); setNote(""); }}>Cancelar</button>}
+    <button type="button" disabled={busy} onClick={() => window.location.assign("/?page=gym")}>Ver el panel del dueño del gimnasio</button>
     <button type="button" disabled={busy} onClick={() => run(async () => {
       const problem = await onEnable();
       if (problem) return problem;

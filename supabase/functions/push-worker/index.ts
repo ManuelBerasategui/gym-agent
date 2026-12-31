@@ -226,14 +226,16 @@ Deno.serve(async (req) => {
     }
   }
 
-  if (nowTime === "09:00") {
+  // Una vez por semana, los lunes: todos los días la misma lista deja de leerse.
+  if (nowTime === "09:00" && new Date(`${today}T12:00:00Z`).getUTCDay() === 1) {
     const { data: gyms } = await db.from("gyms").select("id");
     for (const g of gyms ?? []) {
-      const { data: absent } = await db.rpc("gym_absent_names", { p_gym: g.id });
+      const { data: absent, error: absentError } = await db.rpc("gym_absent_names", { p_gym: g.id });
+      if (absentError) console.error("gym_absent_failed", absentError);
       if (!absent?.length) continue;
-      const { data: staff } = await db.from("gym_members").select("user_id").eq("gym_id", g.id).neq("role", "member");
-      const body = `${absent.slice(0, 3).join(", ")}${absent.length > 3 ? ` y ${absent.length - 3} más` : ""}. Mandales un mensaje desde el panel.`;
-      for (const s of staff ?? []) if (await claim(s.user_id, `socios:${today}`)) await send(s.user_id, { title: absent.length === 1 ? "Un socio hace días que no viene" : `${absent.length} socios hace días que no vienen`, body, url: "/?page=gym", tag: "socios" });
+      const { data: staff } = await db.from("gym_members").select("user_id,role").eq("gym_id", g.id).neq("role", "member");
+      const who = `${absent.slice(0, 3).join(", ")}${absent.length > 3 ? ` y ${absent.length - 3} más` : ""}.`;
+      for (const s of staff ?? []) if (await claim(s.user_id, `socios:${today}`)) await send(s.user_id, { title: absent.length === 1 ? "Un socio hace días que no viene" : `${absent.length} socios hace días que no vienen`, body: `${who} ${s.role === "admin" ? "Mandales una oferta para que vuelvan." : "Mandales un mensaje desde el panel."}`, url: "/?page=gym", tag: "socios" });
     }
   }
 

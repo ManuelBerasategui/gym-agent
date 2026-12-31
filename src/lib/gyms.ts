@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
 import { argDate } from "@/lib/schedule-model";
 import type { MemberRow } from "@/lib/member-alerts";
+import type { SentMessage } from "@/lib/offers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Gym = { id: string; name: string; role: "member" | "staff" | "admin"; shares: boolean; opensAt: string; closesAt: string; closedDays: number[]; slotMinutes: number; capacity: number; inactiveDays: number };
@@ -74,6 +75,12 @@ export async function getMembers(gym: Gym): Promise<MemberRow[]> {
     nextVisit: r.next_visit, stalled: r.stalled, improving: r.improving, following: r.following, lastMessageAt: r.last_message_at }));
 }
 export async function sendGymMessage(gymId: string, member: string, body: string) { check(await supabase.rpc("send_gym_message", { p_gym: gymId, p_member: member, p_body: body })); }
+/** Lo último que mandó el gimnasio, para ver quién volvió. */
+export async function getSentMessages(gymId: string, members: MemberRow[]): Promise<SentMessage[]> {
+  const rows = check(await supabase.from("gym_messages").select("id, user_id, body, created_at, read_at").eq("gym_id", gymId).order("created_at", { ascending: false }).limit(100)) as any[];
+  const names = new Map(members.map((m) => [m.userId, m.name]));
+  return rows.map((r) => ({ id: r.id, userId: r.user_id, name: names.get(r.user_id) ?? "Ya no es socio", body: r.body, sentAt: r.created_at, read: Boolean(r.read_at) }));
+}
 export async function setFollowing(gymId: string, member: string, on: boolean) {
   const uid = await ensureAuth();
   check(on ? await supabase.from("gym_followups").upsert({ gym_id: gymId, staff_id: uid, member_id: member })
