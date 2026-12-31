@@ -50,3 +50,4 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - **Avisos:** claves cargadas en Supabase y Vercel; `push-worker` responde 200. Falta probarlos en un celular.
 - El texto de `supabase/functions/coach/index.ts` sobre el código ya está publicado (coach v20, 30/12).
 - **Registro al empezar** (`Register.tsx`, `src/lib/account.ts`): usuario, email y DNI antes de la encuesta. Entrar con una cuenta existente saltea la encuesta. Requiere apagar "Confirm email" en Supabase (Authentication > Sign In / Providers > Email); si queda prendido, el socio tiene que confirmar el email antes de entrar.
+- **Entrada en calor** (31/12): se pregunta una vez por día, al elegir el primer ejercicio y ANTES de la primera serie (`shouldAskWarmup`), en el chat y en la pantalla de entrenamiento. Pide repeticiones y peso, se guarda con `is_warmup` y no cuenta como serie, no pide "¿Cómo salió?" ni cambia el peso objetivo.

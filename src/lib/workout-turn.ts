@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { loadSession, swapExercise } from "@/lib/gym";
 import { wordsToDigits } from "@/lib/voice";
 import { getPrefs, startSession } from "@/lib/plan";
-import { BUILDING_TITLE, FREE_TITLE, currentSessionExercise, findExercise, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise } from "@/lib/adaptive";
+import { BUILDING_TITLE, FREE_TITLE, currentSessionExercise, findExercise, isExerciseDone, isOpenSession, plainExercise, reportsExercise, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
 import { activateExercise, createOpenSession, loadCatalog, recordPerformed, setWarmupDone, skipOthers } from "@/lib/adaptive-session";
 import { closeWorkout, savedRoutineText } from "@/lib/workout-close";
 import { finishIntent, isAboutPlan, isAsPlanned, isLastExercise, isNo, isQuestion, isRepeat, isStarting, isUndo, isYes, parseSetAnswer, parseSpokenSet, splitDoneAndNext, unknownWords, type SpokenSet } from "@/lib/workout-parse";
@@ -66,10 +66,37 @@ async function correctSet(session: Session, e: SessionExercise, set: SetLog, spo
   return { reply: `Corregido: serie ${set.setNumber} de ${e.exercise.name}, ${amount(e, reps, weight)}.`, state: EMPTY_CHAT, session: updated };
 }
 
+/** Pide los datos de la entrada en calor. Se guardan aparte: no cuentan como serie ni cambian el peso de trabajo. */
+function askWarmupDetails(session: Session, e: SessionExercise, known: { reps: number | null; weightKg: number | null } = { reps: null, weightKg: null }, sets = 1): ChatResult {
+  const noLoad = isNoLoad(e), weightKg = noLoad ? 0 : known.weightKg;
+  const pending: VoiceEntry = { transcript: "entrada en calor", exerciseName: e.exercise.name, sessionExerciseId: e.id, sets, reps: known.reps, weightKg,
+    missing: [...(known.reps === null ? ["reps" as const] : []), ...(weightKg === null ? ["weight" as const] : [])], assumed: [], isWarmup: true };
+  const each = e.exercise.equipment === "dumbbell" ? " en cada mancuerna" : "";
+  const question = known.reps === null && weightKg === null ? `¿Cuántas repeticiones y con cuánto peso${each}?` : known.reps === null ? "¿Cuántas repeticiones?" : `¿Con cuántos kilos${each}?`;
+  return { reply: `Entrada en calor de ${e.exercise.name}. ${question}`, state: { ...EMPTY_CHAT, pending, asking: "set_details" }, session };
+}
+
+/** Corrige o borra la última entrada en calor, cuando todavía no hay series. */
+async function editWarmup(session: Session, change: SpokenSet | null): Promise<ChatResult | null> {
+  const e = session.exercises.find((x) => x.warmupDone);
+  if (!e || lastLogged(session)) return null;
+  const { data } = await supabase.from("sets").select("id,reps,weight_kg").eq("session_exercise_id", e.id).eq("is_warmup", true).order("created_at", { ascending: false }).limit(1);
+  const set = data?.[0];
+  if (!set) return null;
+  if (!change) {
+    const { error } = await supabase.from("sets").delete().eq("id", set.id);
+    if (error) throw new Error(error.message);
+    return { reply: "Borré la entrada en calor.", state: EMPTY_CHAT, session: await loadSession(session.id) };
+  }
+  const reps = change.reps ?? set.reps, weight = isNoLoad(e) ? 0 : change.weightKg ?? Number(set.weight_kg);
+  const { error } = await supabase.from("sets").update({ reps, weight_kg: weight }).eq("id", set.id);
+  if (error) throw new Error(error.message);
+  return { reply: `Corregido: entrada en calor, ${amount(e, reps, weight)}.`, state: EMPTY_CHAT, session: await loadSession(session.id) };
+}
+
 /** Qué decir después de anotar, según lo que falta. */
-function afterRecording(session: Session, id: string, ack: string, askWarmup: boolean): ChatResult {
+function afterRecording(session: Session, id: string, ack: string): ChatResult {
   const e = session.exercises.find((x) => x.id === id)!;
-  if (askWarmup) return { reply: `${ack} ¿Hiciste entrada en calor?`, state: { ...EMPTY_CHAT, asking: "warmup_confirm" }, session };
   if (isOpenSession(session) || !isExerciseDone(e)) return { reply: ack, state: EMPTY_CHAT, session };
   const next = currentSessionExercise(session);
   return next ? { reply: `${ack} Ejercicio completo, sigue ${next.exercise.name}.`, state: EMPTY_CHAT, session }
@@ -99,13 +126,10 @@ async function record(session: Session, e: SessionExercise, spoken: SpokenSet, t
   const sayCount = spoken.sets !== null || spoken.ordinal !== null || /\bserie\b/.test(plainExercise(text)) || isAsPlanned(text);
   const reps = spoken.reps ?? (warmup ? null : last ? e.targetReps : (planned && sayCount && spoken.weightKg === null ? e.targetReps : null));
   const weight = noLoad ? 0 : spoken.weightKg ?? (warmup ? null : last ? e.targetWeightKg : (planned && e.targetWeightKg > 0 ? e.targetWeightKg : null));
-  if (warmup && reps === null) {
-    const updated = await setWarmupDone(session, e.id, true);
-    return { reply: "Anoté que hiciste la entrada en calor. Dale con la primera serie.", state: EMPTY_CHAT, session: updated };
-  }
+  if (warmup && (reps === null || weight === null)) return askWarmupDetails(session, e, { reps, weightKg: weight }, count);
   if (reps === null || weight === null) {
     const pending: VoiceEntry = { transcript: text, exerciseName: e.exercise.name, sessionExerciseId: e.id, sets: count, reps, weightKg: weight,
-      missing: [...(reps === null ? ["reps" as const] : []), ...(weight === null ? ["weight" as const] : [])], assumed: [], isWarmup: warmup };
+      missing: [...(reps === null ? ["reps" as const] : []), ...(weight === null ? ["weight" as const] : [])], assumed: [], isWarmup: false };
     const each = e.exercise.equipment === "dumbbell" ? " en cada mancuerna" : "";
     const question = cardio ? `¿Cuántos minutos hiciste de ${e.exercise.name}?`
       : reps === null && weight === null ? `¿Cuántas repeticiones hiciste en ${e.exercise.name} y con cuánto peso${each}?`
@@ -113,16 +137,15 @@ async function record(session: Session, e: SessionExercise, spoken: SpokenSet, t
     return { reply: question, state: { ...EMPTY_CHAT, pending, asking: "set_details" }, session };
   }
   const estimated = !warmup && (spoken.reps === null || (!noLoad && spoken.weightKg === null));
-  const askWarmup = !warmup && !cardio && isFirstSetOfDay(session);
   let updated = await recordPerformed(session, e, count, reps, weight, { repsPerSet: spoken.repsPerSet, estimated: spoken.reps === null, warmup });
-  if (warmup) return { reply: `Anoté la entrada en calor de ${e.exercise.name}. No cuenta como serie.`, state: EMPTY_CHAT, session: updated };
+  if (warmup) return { reply: `Anoté la entrada en calor: ${count > 1 ? `${count} de ` : ""}${amount(e, reps, weight)}. No cuenta como serie. ${done ? "Seguimos." : "Avisame cuando hagas la primera."}`, state: EMPTY_CHAT, session: updated };
   const total = done + count;
   if (e.targetSets > 0 && total > e.targetSets) updated = await updateExercise(updated, e.id, { target_sets: Math.min(12, total) });
   const target = Math.max(total, e.targetSets);
   const detail = spoken.repsPerSet ? `${spoken.repsPerSet.join(", ")} repeticiones${noLoad ? "" : ` con ${kg(weight)} kg`}` : amount(e, reps, weight);
   const which = cardio ? e.exercise.name : count > 1 ? `${count} series de ${e.exercise.name}` : e.targetSets > 0 ? `serie ${total} de ${target} de ${e.exercise.name}` : `serie ${total} de ${e.exercise.name}`;
   const assumed = estimated ? (last && last.reps === reps && last.weightKg === weight ? ", igual que la anterior. Si fue distinto, decime." : ", lo planeado. Si fue distinto, decime.") : ".";
-  return afterRecording(updated, e.id, `Anoté ${which}: ${detail}${assumed}${replaced ? ` Va en lugar de ${replaced}.` : ""}`, askWarmup);
+  return afterRecording(updated, e.id, `Anoté ${which}: ${detail}${assumed}${replaced ? ` Va en lugar de ${replaced}.` : ""}`);
 }
 
 /**
@@ -135,12 +158,15 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
   let session = ctx.session;
 
   if (state.asking === "warmup_confirm" && session) {
-    const no = /^(no|nop|todavia no)\b/.test(t) && !/\d/.test(t), yes = !no && (isYes(text) || /^si\b/.test(t) || /\bcalor\b/.test(t));
-    if (no || yes) {
-      const e = lastLogged(session)?.exercise ?? currentSessionExercise(session);
-      const updated = e ? await setWarmupDone(session, e.id, yes) : session;
-      return { reply: yes ? "Perfecto. Seguimos." : "Dale. Las próximas arrancá con una serie liviana antes de cargar.", state: EMPTY_CHAT, session: updated };
-    }
+    const e = currentSessionExercise(session);
+    const no = !/\d/.test(wordsToDigits(text)) && (/^(no|nop|nah|todavia no)\b/.test(t) || /\b(sin entrada|directo|ya entre en calor|ya hice)\b/.test(t));
+    if (e && no) return { reply: `Dale, directo con ${e.exercise.name}. Avisame cuando hagas la primera serie.`, state: EMPTY_CHAT, session: await setWarmupDone(session, e.id, false) };
+    const yes = isYes(text) || /^si\b/.test(t) || /\bcalor\b/.test(t);
+    // "10 con 20", sin más, contesta la pregunta. "Hice 10 con 40" ya es una serie de trabajo.
+    const data = parseSetAnswer(text, isNoLoad(e ?? session.exercises[0]), { reps: true, weight: true });
+    const bare = (data.reps !== null || data.weightKg !== null) && !reportsExercise(text) && (data.sets ?? 1) === 1;
+    if (e && (yes || bare) && !findExercise(text, await loadCatalog(), session)) return yes && data.reps === null && data.weightKg === null ? askWarmupDetails(session, e)
+      : record(session, e, { ...data, ordinal: null, total: false }, `${text} entrada en calor`);
   }
   if (state.asking === "finish_confirm" && session) {
     if (isNo(text)) return { reply: "Dale, seguimos. ¿Qué ejercicio hacés ahora?", state: EMPTY_CHAT, session };
@@ -191,9 +217,12 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
   if (state.asking === "set_details" && state.pending && session) {
     const e = session.exercises.find((x) => x.id === state.pending!.sessionExerciseId);
     const sameExercise = !found || found.exercise.id === e?.exercise.id;
-    if (e && sameExercise && !isStarting(text) && !isUndo(text)) {
+    if (e && state.pending.isWarmup && !/\d/.test(wordsToDigits(text)) && /\b(no se|no me acuerdo|ni idea|no importa|no lo anotes|no la anotes|salte\w*|deja|dejalo)\b/.test(t))
+      return { reply: "Dale, no la anoto. Avisame cuando hagas la primera serie.", state: EMPTY_CHAT, session: await setWarmupDone(session, e.id, true) };
+    if (e && sameExercise && (!isStarting(text) || state.pending.isWarmup) && !isUndo(text)) {
       const needs = { reps: state.pending.reps === null, weight: state.pending.weightKg === null };
       const answer = parseSetAnswer(text, isNoLoad(e), needs);
+      if (state.pending.isWarmup && answer.weightKg === null && /\bsin (?:peso|carga|nada)\b/.test(t)) answer.weightKg = 0;
       if (answer.reps !== null || answer.weightKg !== null || isAsPlanned(text)) {
         return record(session, e, { ...answer, sets: answer.sets ?? state.pending.sets, total: false, ordinal: null,
           reps: answer.reps ?? state.pending.reps, weightKg: answer.weightKg ?? state.pending.weightKg }, state.pending.isWarmup ? `${text} entrada en calor` : text);
@@ -201,9 +230,11 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
     }
   }
 
-  if (session && isUndo(text) && !hasData) return undoLast(session);
+  if (session && isUndo(text) && !hasData) return await editWarmup(session, null) ?? undoLast(session);
   if (session && !found && /\d/.test(wordsToDigits(text)) && /^(no |perdon|en realidad|eran?\b|fueron|corregi|me equivoque)/.test(t)) {
     const last = lastLogged(session);
+    const warm = last ? null : await editWarmup(session, parseSetAnswer(text, false, { reps: true, weight: true }));
+    if (warm) return warm;
     if (last) return correctSet(session, last.exercise, last.set, parseSetAnswer(text, isNoLoad(last.exercise), { reps: true, weight: true }));
   }
   if (/\bno (?:lo |la )?(?:voy|hice|quiero|hago|pude|llegue|puedo|hay)\b/.test(t)) return null;
@@ -218,7 +249,7 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
     const first = await workoutTurn(parts[0], EMPTY_CHAT, ctx, true);
     if (first && first.state.asking !== "set_details") {
       const second = await workoutTurn(parts[1], EMPTY_CHAT, { ...ctx, session: first.session }, true);
-      return second ? { ...second, reply: `${first.reply.replace(/ (?:Ejercicio completo, sigue|Era lo último|¿Hiciste entrada).*$/, "")} ${second.reply}` } : first;
+      return second ? { ...second, reply: `${first.reply.replace(/ (?:Ejercicio completo, sigue|Era lo último).*$/, "")} ${second.reply}` } : first;
     }
     if (first) return first;
   }
@@ -242,7 +273,7 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
     const finishedExercise = /\b(termine|termino|complete|completo|acabe)\b/.test(t) && !hasData && spoken.sets === null && spoken.ordinal === null && !/\bserie\b/.test(t);
     if (finishedExercise && e.sets.length) {
       const updated = isExerciseDone(e) ? session : await updateExercise(session, e.id, { stopped_early: true });
-      return afterRecording(updated, e.id, `Dale, ${e.exercise.name} queda con ${e.sets.length} ${e.sets.length === 1 ? "serie" : "series"}.`, false);
+      return afterRecording(updated, e.id, `Dale, ${e.exercise.name} queda con ${e.sets.length} ${e.sets.length === 1 ? "serie" : "series"}.`);
     }
     return record(session, e, spoken, text, replaced);
   }
@@ -262,6 +293,7 @@ export async function workoutTurn(raw: string, state: ChatState, ctx: ChatContex
     e = session.exercises.find((x) => x.id === e.id)!;
     const plan = e.exercise.modality === "cardio" ? "" : a.knownWeight || hasData ? `: ${e.targetSets ? `${e.targetSets} series de ` : ""}${amount(e, e.targetReps, e.targetWeightKg)}` : "";
     const same = before?.id === e.id && before.sets.length > 0;
+    if (shouldAskWarmup(session, e)) return { reply: `Dale, ${e.exercise.name}${plan}.${a.replaced ? ` Va en lugar de ${a.replaced}.` : ""}${left} ${WARMUP_QUESTION}`, state: { ...EMPTY_CHAT, asking: "warmup_confirm" }, session };
     return { reply: same ? `Seguimos con ${e.exercise.name}${plan}.` : `Dale, ${e.exercise.name}${plan}.${a.replaced ? ` Va en lugar de ${a.replaced}.` : ""}${left} Avisame cuando hagas la primera serie.`, state: EMPTY_CHAT, session };
   }
   // "Voy a subir a 10 kilos": ajusta el ejercicio actual.

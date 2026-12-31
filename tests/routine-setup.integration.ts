@@ -47,7 +47,7 @@ async function run() {
     assert.equal((await supabase.from("sessions").select("status").eq("id", session.id).single()).data?.status, "active");
     assert.doesNotMatch((await turn("ahora hago dominadas")).reply, /después o no/i);
     assert.equal(session.exercises.find(e => e.exercise.name === "Dominadas")?.sets.length, 0);
-    assert.match((await turn("hice una serie de dominadas, 12 repeticiones")).reply, /Anoté serie 1.*entrada en calor/i);
+    assert.match((await turn("hice una serie de dominadas, 12 repeticiones")).reply, /Anoté serie 1/i);
     const updated = session.exercises.find(e => e.exercise.name === "Dominadas");
     assert.equal(updated?.sets.length, 1);
     assert.equal(updated?.sets[0].reps, 12);

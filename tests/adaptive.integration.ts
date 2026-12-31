@@ -26,9 +26,8 @@ async function run() {
       return result.reply;
     };
     const row = (name: string) => session.exercises.find((e) => e.exercise.name === name);
-    // Un ejercicio que no estaba se registra a la primera; el calor se pregunta una sola vez en el día.
-    assert.match(await turn("hice una serie recién de vuelos llaterales, 7,5kg 12 repeticiones"), /Anoté serie 1.*entrada en calor/i);
-    await turn("No");
+    // Un ejercicio que no estaba se registra a la primera; el calor no se pregunta después de una serie.
+    assert.match(await turn("hice una serie recién de vuelos llaterales, 7,5kg 12 repeticiones"), /Anoté serie 1/i);
     assert.deepEqual(row("Elevaciones laterales")?.sets.map((s) => [s.reps, s.weightKg]), [[12, 7.5]]);
     assert.equal((await getRoutine("pull")).items.length, 3, "la rutina guardada no se toca");
     assert.doesNotMatch(await turn("otra igual"), /entrada en calor/i);

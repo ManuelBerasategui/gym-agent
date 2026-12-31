@@ -276,8 +276,8 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
           <button disabled={busy} onClick={() => void send("Hoy no")}>Hoy no</button>
         </div>}
         {state.asking === "warmup_confirm" && <div className={css.chips} aria-label="Confirmar entrada en calor">
-          <button disabled={busy} onClick={() => void send("Sí")}>Sí, hice</button>
-          <button disabled={busy} onClick={() => void send("No")}>No, todavía no</button>
+          <button disabled={busy} onClick={() => void send("Sí")}>Sí</button>
+          <button disabled={busy} onClick={() => void send("No")}>No</button>
         </div>}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
         {!onClose && session && onStartTraining && <button className={css.viewRoutine} onClick={onStartTraining}><span>Ir al entrenamiento</span><b aria-hidden="true">→</b></button>}

@@ -5,7 +5,7 @@ import { argDay, DAY_NAMES, daysLabel, detectDays, detectGroup, getRoutine, pars
 import { getPrefs, setPrefs } from "@/lib/plan";
 import { interpretVoice } from "@/lib/agent";
 import { logVoiceEntry, matchExercise, wordsToDigits } from "@/lib/voice";
-import { BUILDING_TITLE, countedExercises, currentSessionExercise, fixDictation, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise } from "@/lib/adaptive";
+import { BUILDING_TITLE, countedExercises, currentSessionExercise, fixDictation, isExerciseDone, isFirstSetOfDay, isOpenSession, plainExercise, reportsExercise, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
 import { createOpenSession, findReportedExercise, resetSavedRoutine } from "@/lib/adaptive-session";
 import { isNo, isQuestion, isYes, mentionsPain } from "@/lib/workout-parse";
 import { closeReply, workoutTurn } from "@/lib/workout-turn";
@@ -325,7 +325,9 @@ async function adaptiveTurn(text: string, state: ChatState, ctx: ChatContext): P
     if (/^(si|dale|voy|obvio|de una|sí)$/.test(t) || /^si (voy|entreno|hoy|al gym)/.test(t)) {
       if (!brief.templateKey && !brief.activity) return { reply: "Dale. ¿Con qué ejercicio arrancás?", state: { ...EMPTY_CHAT, asking: "building_first" }, session: session ?? await createOpenSession("Entrenamiento libre") };
       const started = await startSession(brief.templateKey ?? undefined);
-      return { reply: `Dale, cargué ${started.title}. Ya podés arrancar con ${started.exercises[0]?.exercise.name ?? "el primer ejercicio"}.`, state: EMPTY_CHAT, session: started };
+      const first = currentSessionExercise(started);
+      if (first && shouldAskWarmup(started, first)) return { reply: `Dale, cargué ${started.title}. Vas con ${first.exercise.name}. ${WARMUP_QUESTION}`, state: { ...EMPTY_CHAT, asking: "warmup_confirm" }, session: started };
+      return { reply: `Dale, cargué ${started.title}. Ya podés arrancar con ${first?.exercise.name ?? "el primer ejercicio"}.`, state: EMPTY_CHAT, session: started };
     }
     if (/^(no|nop|hoy no|no voy|no entreno)/.test(t)) return { reply: "Dale, hoy no arrancamos. Mañana te vuelvo a preguntar.", state: EMPTY_CHAT, session };
   }
@@ -403,6 +405,7 @@ async function startGroupRoutine(text: string, currentSession: Session | null, s
   const session = await routineToToday(key);
   const first = session.exercises.find((exercise) => exercise.sets.length < exercise.targetSets);
   const names = routine.items.map((item) => item.name).join(", ");
+  if (first && shouldAskWarmup(session, first)) return { reply: `Dale, cargué tu rutina de ${routine.title}: ${names}. Vas con ${first.exercise.name}. ${WARMUP_QUESTION}`, state: { ...EMPTY_CHAT, asking: "warmup_confirm" }, session, routine, routineToday: true };
   return { reply: `Dale, cargué tu rutina de ${routine.title}: ${names}. Arrancá con ${first?.exercise.name ?? routine.items[0]?.name ?? "el primer ejercicio"}; todavía no anoté ninguna serie.`, state: EMPTY_CHAT, session, routine, routineToday: true };
 }
 
@@ -725,7 +728,11 @@ export async function sendToCoach(messages: ChatMessage[], state: ChatState, ctx
       return { reply: data.reply, state: EMPTY_CHAT, session: null, finished: true };
     }
     // Una pregunta en el medio no borra lo que se estaba completando.
-    return { reply: data.reply, state: data.changed ? EMPTY_CHAT : state, session: data.changed ? await findTodaySession() : ctx.session };
+    if (!data.changed) return { reply: data.reply, state, session: ctx.session };
+    const session = await findTodaySession(), now = currentSessionExercise(session);
+    // Si la IA fue la que puso el primer ejercicio, la entrada en calor se pregunta igual.
+    const picked = session && now && now.exercise.id !== currentSessionExercise(ctx.session)?.exercise.id && shouldAskWarmup(session, now) && !/\?/.test(data.reply);
+    return picked ? { reply: `${data.reply} ${WARMUP_QUESTION}`, state: { ...EMPTY_CHAT, asking: "warmup_confirm" }, session } : { reply: data.reply, state: EMPTY_CHAT, session };
   }
   // Si el LLM llegó a guardar algo antes de fallar, no repetimos la acción con las reglas.
   const detail = await (error as { context?: Response } | null)?.context?.json?.().catch(() => null);

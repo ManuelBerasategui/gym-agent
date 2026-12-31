@@ -96,8 +96,11 @@ export const isOpenSession = (session: Session | null) => session?.title === BUI
 export const isExerciseDone = (e: SessionExercise) => Boolean(e.stoppedEarly) || (e.targetSets > 0 && e.sets.length >= e.targetSets);
 /** Los que cuentan para "ejercicio 3 de 6": los que se saltearon sin hacer ninguna serie quedan afuera. */
 export const countedExercises = (session: Session | null) => session?.exercises.filter((e) => !(e.stoppedEarly && !e.sets.length)) ?? [];
-/** Solo se pregunta por la entrada en calor en la primera serie del día. */
+/** Todavía no hizo ninguna serie hoy ni se habló de la entrada en calor. */
 export const isFirstSetOfDay = (session: Session) => session.exercises.every((e) => !e.sets.length && !e.warmupChecked);
+/** La entrada en calor se pregunta una vez por día, al elegir el primer ejercicio y antes de su primera serie. */
+export const shouldAskWarmup = (session: Session, exercise: SessionExercise | null | undefined) => Boolean(exercise) && exercise!.exercise.modality !== "cardio" && isFirstSetOfDay(session);
+export const WARMUP_QUESTION = "¿Arrancás con entrada en calor?";
 
 /** Los brazos no son un único grupo: distinguimos bíceps, tríceps y deltoides. */
 export function primaryMuscle(e: Exercise): string {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BUILDING_TITLE, countedExercises, currentSessionExercise, isExerciseDone, isOpenSession } from "@/lib/adaptive";
+import { BUILDING_TITLE, countedExercises, currentSessionExercise, isExerciseDone, isOpenSession, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
 import { exerciseVideo } from "@/lib/exercise-videos";
 import type { Feel, Session, SessionExercise } from "@/types/gym";
 import { CoachIcon } from "./AppShell";
@@ -29,7 +29,8 @@ type Props = {
   onCoach: () => void;
   onLog: (exercise: SessionExercise, reps: number, weightKg: number) => void;
   onFeel: (feel: Feel) => void;
-  onWarmup: (done: boolean) => void;
+  /** Con datos la anota aparte (no es una serie); sin datos, arranca directo. */
+  onWarmup: (exercise: SessionExercise, data: { reps: number; weightKg: number } | null) => void;
   onSwap: () => void;
   onPick: (exercise: SessionExercise) => void;
   onFinish: () => void;
@@ -49,17 +50,18 @@ export default function TrainingScreen(p: Props) {
   const [draft, setDraft] = useState<{ key: string; reps: string; weight: string } | null>(null);
   const [video, setVideo] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [warmingId, setWarmingId] = useState<string | null>(null);
 
   // Lo escrito a mano vale para esta serie. Si el coach cambia el objetivo o se anota una serie, se descarta.
-  const key = active ? `${active.id}:${active.sets.length}:${active.targetReps}:${active.targetWeightKg}` : "";
-  const entry = draft?.key === key ? draft : { key, reps: String(active?.targetReps ?? ""), weight: num(active?.targetWeightKg ?? 0) };
+  const askWarmup = shouldAskWarmup(session, active), warming = askWarmup && warmingId === active?.id;
+  const key = active ? `${warming ? "calor:" : ""}${active.id}:${active.sets.length}:${active.targetReps}:${active.targetWeightKg}` : "";
+  const entry = draft?.key === key ? draft : { key, reps: String(active?.targetReps ?? ""), weight: num(warming ? Math.round((active?.targetWeightKg ?? 0) / 5) * 2.5 : active?.targetWeightKg ?? 0) };
   const change = (patch: Partial<{ reps: string; weight: string }>) => setDraft({ ...entry, ...patch });
 
   const cardio = active?.exercise.modality === "cardio", noLoad = cardio || active?.exercise.modality === "calisthenics";
   const clip = active ? exerciseVideo(active.exercise.name) : null;
   const lastSet = session.exercises.flatMap((e) => e.sets).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const askWarmup = sets === 1 && session.exercises.every((e) => !e.warmupChecked);
-  const askFeel = !askWarmup && p.showCoach && rest.started && Boolean(lastSet) && !lastSet?.feel;
+  const askFeel = p.showCoach && rest.started && Boolean(lastSet) && !lastSet?.feel;
   const kicker = session.title === BUILDING_TITLE ? "ARMANDO TU RUTINA" : open ? "ENTRENAMIENTO LIBRE" : `EJERCICIO ${Math.min(doneCount + 1, counted.length)} DE ${counted.length}`;
 
   return <main className={`phone-app training-screen ${css.screen}`}>
@@ -77,8 +79,9 @@ export default function TrainingScreen(p: Props) {
       <p className={css.meta}>{[active.exercise.muscleGroup, EQUIPMENT[active.exercise.equipment ?? ""]].filter(Boolean).join(" · ")}
         {clip && <button className={css.watch} onClick={() => setVideo(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z" /></svg>Ver cómo se hace</button>}</p>
 
-      <div className={css.sets}><span>{cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && ` de ${active.targetSets}`}</>}</span>
-        {active.previous && <small>La última vez: {cardio ? `${active.previous.reps} min` : noLoad ? `${active.previous.reps} repeticiones` : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
+      {askWarmup && !warming && <div className={css.warmup}><span>{WARMUP_QUESTION}</span><button disabled={p.busy} onClick={() => setWarmingId(active.id)}>Sí</button><button disabled={p.busy} onClick={() => p.onWarmup(active, null)}>No</button></div>}
+      <div className={css.sets}><span>{warming ? <strong>Entrada en calor</strong> : cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && ` de ${active.targetSets}`}</>}</span>
+        {warming ? <small>No cuenta como serie</small> : active.previous && <small>La última vez: {cardio ? `${active.previous.reps} min` : noLoad ? `${active.previous.reps} repeticiones` : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
       <div className={css.entry}>
         {!noLoad && <Stepper label="KILOS" value={entry.weight} mode="decimal" onChange={(weight) => change({ weight })}
           onStep={(dir) => { const w = parse(entry.weight) || 0; change({ weight: num(Math.max(0, w + dir * weightStep(dir < 0 ? w - 0.01 : w))) }); }} />}
@@ -101,8 +104,7 @@ export default function TrainingScreen(p: Props) {
             <button className={css.skip} onClick={p.onSkipRest}>Saltear</button></>
           : <button className={css.play} aria-label={rest.left > 0 ? "Reanudar descanso" : "Empezar descanso"} onClick={() => p.onRest(rest.left > 0 ? rest.left : active?.restSeconds ?? 90, true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 9 6-9 6z" /></svg></button>}
       </div>
-      {askWarmup ? <div className={css.ask}><span>¿Hiciste entrada en calor?</span><button onClick={() => p.onWarmup(true)}>Sí</button><button onClick={() => p.onWarmup(false)}>No</button></div>
-        : askFeel ? <div className={css.ask}><span>¿Cómo salió?</span><button onClick={() => p.onFeel("easy")}>Fácil</button><button onClick={() => p.onFeel("ok")}>Justa</button><button onClick={() => p.onFeel("hard")}>Dura</button></div>
+      {askFeel ? <div className={css.ask}><span>¿Cómo salió?</span><button onClick={() => p.onFeel("easy")}>Fácil</button><button onClick={() => p.onFeel("ok")}>Justa</button><button onClick={() => p.onFeel("hard")}>Dura</button></div>
         : p.tip ? <p className={css.tip} role="status">{p.tip}</p>
         : !p.alertsOn && <button className={css.alerts} onClick={p.onEnableAlerts}>Avisarme cuando termine el descanso</button>}
     </section>}
@@ -116,7 +118,8 @@ export default function TrainingScreen(p: Props) {
       : <button className={css.finish} onClick={() => setConfirming(true)}>Terminar entrenamiento</button>)}
 
     <div className={css.dock}>
-      {active ? <button className="button button-primary" disabled={p.busy} onClick={() => p.onLog(active, Number(entry.reps), noLoad ? 0 : parse(entry.weight))}>{p.busy ? "Guardando…" : cardio ? "Registrar actividad" : "Registrar serie"}</button>
+      {active && warming ? <button className="button button-primary" disabled={p.busy || !(Number(entry.reps) > 0) || !(noLoad || parse(entry.weight) >= 0)} onClick={() => p.onWarmup(active, { reps: Math.round(Number(entry.reps)), weightKg: noLoad ? 0 : parse(entry.weight) })}>{p.busy ? "Guardando…" : "Anotar entrada en calor"}</button>
+        : active ? <button className="button button-primary" disabled={p.busy} onClick={() => p.onLog(active, Number(entry.reps), noLoad ? 0 : parse(entry.weight))}>{p.busy ? "Guardando…" : cardio ? "Registrar actividad" : "Registrar serie"}</button>
         : open ? <button className="button button-primary" onClick={p.onCoach}>Hablar con el coach</button>
         : <button className="button button-primary" disabled={p.busy} onClick={p.onFinish}>Cerrar entrenamiento</button>}
       {p.showCoach && <button className={css.coach} onClick={p.onCoach} aria-label="Hablar con el coach"><CoachIcon /></button>}

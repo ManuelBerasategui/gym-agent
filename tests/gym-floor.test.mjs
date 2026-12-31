@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import "./alias.mjs";
 
 const { asksForTimer, finishIntent, isLastExercise, isQuestion, isUndo, mentionsPain, parseSpokenSet } = await import("../src/lib/workout-parse.ts");
-const { countedExercises, currentSessionExercise, fixDictation, isFirstSetOfDay, isOpenSession } = await import("../src/lib/adaptive.ts");
+const { countedExercises, currentSessionExercise, fixDictation, shouldAskWarmup, isOpenSession } = await import("../src/lib/adaptive.ts");
 const { parseWhen } = await import("../src/lib/booking-chat.ts");
 const { bookClass, cancelClass, classesOn, myClasses } = await import("../src/lib/classes.ts");
 const { memberAlert } = await import("../src/lib/member-alerts.ts");
@@ -33,9 +33,13 @@ test("los ejercicios salteados sin series no cuentan en el total", () => {
   assert.equal(countedExercises({ title: "Pecho", exercises: [row("1", 3, 3), row("2", 3, 0, { stoppedEarly: true }), row("3", 3, 0)] }).length, 2);
 });
 
-test("la entrada en calor se pregunta solo al principio del día", () => {
-  assert.equal(isFirstSetOfDay({ title: "Pecho", exercises: [row("1", 3, 0), row("2", 3, 0)] }), true);
-  assert.equal(isFirstSetOfDay({ title: "Pecho", exercises: [row("1", 3, 3), row("2", 3, 0)] }), false);
+test("la entrada en calor se pregunta antes de la primera serie del día, y una sola vez", () => {
+  const ask = (...exercises) => shouldAskWarmup({ title: "Pecho", exercises }, exercises.at(-1));
+  assert.equal(ask(row("1", 3, 0)), true);
+  assert.equal(ask(row("1", 3, 1)), false);
+  assert.equal(ask(row("1", 3, 3), row("2", 3, 0)), false);
+  assert.equal(ask(row("1", 3, 0, { warmupChecked: true })), false);
+  assert.equal(ask(row("1", 1, 0, { exercise: { id: "1", name: "Cinta", modality: "cardio" } })), false);
 });
 
 test("entiende día y hora para reservar", () => {

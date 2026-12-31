@@ -2,7 +2,7 @@
 
 import { supabase } from "@/lib/supabase";
 import { currentSessionExercise } from "@/lib/adaptive";
-import { activateExercise, setWarmupDone } from "@/lib/adaptive-session";
+import { activateExercise, recordPerformed, setWarmupDone } from "@/lib/adaptive-session";
 import { clearConversation } from "@/lib/chat-store";
 import { closeWorkout, savedRoutineText } from "@/lib/workout-close";
 import ProfileGym from "@/components/ProfileGym";
@@ -482,7 +482,7 @@ export default function Home() {
       busy={saving} error={error} tip={coachMessage} alertsOn={alertsOn}
       onBack={() => navigate("today")} onCoach={() => setTrainingCoachOpen(true)} onLog={saveSet} onFinish={() => void change(async () => { const r = await closeWorkout(session); finishLocally(r.routine ? { ...r.summary, message: savedRoutineText(r.routine) } : r.summary); })}
       onFeel={(feel) => void change(async () => { const r = await rateLastSet(session, feel); applySession(r.session); setCoachMessage(r.message); })}
-      onWarmup={(done) => void change(async () => { const last = session.exercises.find((e) => e.sets.length); if (last) applySession(await setWarmupDone(session, last.id, done)); })}
+      onWarmup={(e, data) => void change(async () => applySession(data ? await recordPerformed(session, e, 1, data.reps, data.weightKg, { warmup: true }) : await setWarmupDone(session, e.id, false)))}
       onSwap={() => void change(async () => { const active = currentSessionExercise(session); if (!active) return; const r = await swapExercise(active.id); applySession(r.session); setCoachMessage(r.message); })}
       onPick={(e) => void change(async () => applySession((await activateExercise(session, e.exercise, boot?.brief.templateKey)).session))}
       onRest={(seconds, running) => persistRest(seconds, running)} onSkipRest={resetRest} onEnableAlerts={enableRestAlerts} />
