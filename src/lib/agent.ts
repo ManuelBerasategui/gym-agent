@@ -1,8 +1,8 @@
-import { effortTotals } from "@/lib/effort";
+import { effortLabel, effortTotals, effortUnit } from "@/lib/effort";
 import { nowDate } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth } from "@/lib/gym";
-import { findTodaySession, getDailyBrief, getPrefs } from "@/lib/plan";
+import { findTodaySession, getDailyBrief, getPrefs, itemsForDate } from "@/lib/plan";
 import { routineTitles } from "@/lib/routines";
 import { parseVoice } from "@/lib/voice";
 import type { AgentBoot, CalendarDay, DayKey, HistoryDay, HistoryOverview, Session, TemplateKey, UserPrefs, VoiceIntent, WeekDay } from "@/types/gym";
@@ -67,6 +67,26 @@ export async function getCalendar(year: number, month: number): Promise<Calendar
       schedule.activity === "bike_outdoor" ? "Bicicleta al aire libre" : schedule.activity === "bike_fixed" ? "Bicicleta fija" : schedule.activity === "cardio" ? "Cardio" : "Calistenia" : null,
       done: done.get(date) ?? null, isToday: date === today };
   });
+}
+
+export type DayDetail = { past: boolean; done: { name: string; sets: string[] }[]; planned: { name: string; plan: string }[] };
+const kilos = (n: number) => String(n).replace(".", ",");
+/** Un día puntual: lo que hizo, serie por serie; si no entrenó, los ejercicios que tocan. */
+export async function getDayDetail(date: string): Promise<DayDetail> {
+  const uid = await ensureAuth(), past = date < ymd(nowDate());
+  const { data, error } = await supabase.from("sessions")
+    .select("started_at, session_exercises(position, exercise:exercises(name, modality), sets(set_number, reps, weight_kg, is_warmup, duration_seconds, distance_km))")
+    .eq("user_id", uid).eq("session_date", date).order("started_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  const done = ((data ?? []) as any[]).flatMap((s) => [...(s.session_exercises ?? [])].sort((a, b) => a.position - b.position)).flatMap((e: any) => {
+    const sets = [...(e.sets ?? [])].filter((x) => !x.is_warmup).sort((a, b) => a.set_number - b.set_number);
+    return sets.length && e.exercise ? [{ name: e.exercise.name as string, sets: sets.map((x) => effortLabel(e.exercise, { reps: x.reps, weightKg: Number(x.weight_kg), durationSeconds: x.duration_seconds, distanceKm: x.distance_km == null ? null : Number(x.distance_km) })) }] : [];
+  });
+  const planned = done.length ? [] : (await itemsForDate(date)).map((i) => {
+    const kind = { name: i.name, modality: i.modality ?? "weights" } as Parameters<typeof effortUnit>[0];
+    return { name: i.name, plan: kind.modality === "cardio" ? `${i.reps} minutos` : `${i.sets} ${i.sets === 1 ? "serie" : "series"} de ${i.reps} ${effortUnit(kind)}${i.weightKg ? ` con ${kilos(i.weightKg)} kg` : ""}` };
+  });
+  return { past, done, planned };
 }
 
 const WEEK_LABELS = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];

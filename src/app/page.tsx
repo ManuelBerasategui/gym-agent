@@ -3,11 +3,11 @@
 import { dayStats } from "@/lib/effort";
 import { nowDate } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
-import { currentSessionExercise } from "@/lib/adaptive";
+import { currentSessionExercise, isStuckSession } from "@/lib/adaptive";
 import { activateExercise, recordPerformed, resolvePerformed, setWarmupDone } from "@/lib/adaptive-session";
 import RouteTracker from "@/components/RouteTracker";
 import type { RideResult } from "@/components/RouteTracker";
-import { readRide, ROUTE_EXERCISE } from "@/lib/route";
+import { readRide, ROUTE_EXERCISE, routeKindOf } from "@/lib/route";
 import type { RouteKind } from "@/lib/route";
 import { clearConversation } from "@/lib/chat-store";
 import { closeWorkout, savedRoutineText } from "@/lib/workout-close";
@@ -31,14 +31,17 @@ import css from "@/components/Structure.module.css";
 import { demoRequested, loadDemoHistory } from "@/lib/demo";
 import { bootAgent, getCalendar } from "@/lib/agent";
 import { loadSession, logSet, rateLastSet, summarize, swapExercise } from "@/lib/gym";
-import { calisthenicsItems, getPrefs, saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
+import { getPrefs, itemsForDate, saveProfile, setPrefs, showBriefNotification, startSession } from "@/lib/plan";
 import { routineToToday } from "@/lib/routines";
 import { cancelRestNotification, disablePushNotifications, enablePushNotifications, hasDevicePush, restoreDevicePush, scheduleRestNotification, showRestDone } from "@/lib/push";
-import DayProposals from "@/components/DayProposals";
+import DayProposals, { pendingCount, type Notices } from "@/components/DayProposals";
+import DaySheet from "@/components/DaySheet";
 import { InstallApp, TestAlert } from "@/components/RestBar";
 import TestAccount from "@/components/TestAccount";
-import { getDayProposals, markProposalsSeen, proposalsSeen, type DayProposals as Proposals } from "@/lib/day-plan";
-import { getRoutine } from "@/lib/routines";
+import { applySteps, getDayProposals, markProposalsSeen, markShown, proposalsSeen, shownTips } from "@/lib/day-plan";
+import { MAX_PER_DAY, pickForDay } from "@/lib/progression";
+import { argDate } from "@/lib/schedule-model";
+import { getProposal } from "@/lib/proposals";
 import type { AgentBoot, CalendarDay, DayKey, Session, SessionExercise, SessionSummary, TemplateKey, UserPrefs } from "@/types/gym";
 
 /** Entró desde el enlace de "Olvidé mi contraseña". Se mira al cargar: Supabase limpia la dirección enseguida. */
@@ -63,7 +66,7 @@ const VISIBLE_OPTIONS: { key: keyof UserPrefs["visible"]; label: string; descrip
   { key: "food", label: "Registro de comida", description: "Lo que comés y sus nutrientes" },
   { key: "calendar", label: "Calendario", description: "Qué tocó y qué hiciste" },
   { key: "timer", label: "Descanso", description: "Tiempo entre series" },
-  { key: "coachTips", label: "Propuestas para hoy", description: "Sugerencias para tu rutina" },
+  { key: "coachTips", label: "Mejoras del coach", description: "Te avisa cuándo conviene subir. Como mucho dos por día" },
   { key: "history", label: "Historial", description: "Tus entrenamientos anteriores" },
   { key: "voice", label: "Registro por voz", description: "Contá lo que hiciste" },
 ];
@@ -114,8 +117,11 @@ export default function Home() {
   const [coachVoiceMessage, setCoachVoiceMessage] = useState<{ id: number; text: string } | undefined>();
   const [alertsOn, setAlertsOn] = useState(false);
   const sound = useRef<AudioContext | null>(null);
-  const [proposals, setProposals] = useState<Proposals | null>(null);
-  const [proposalsOpen, setProposalsOpen] = useState<"ask" | "list" | null>(null);
+  const [notices, setNotices] = useState<Notices>({ tips: null, change: null });
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const [, refreshBell] = useState(0);
+  const [openDay, setOpenDay] = useState<CalendarDay | null>(null);
+  const offeredRides = useRef<Set<string>>(new Set());
   const [prefsSaving, setPrefsSaving] = useState(false);
   const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
@@ -182,19 +188,26 @@ export default function Home() {
   }, [loaded]);
 
   const sessionId = session?.id;
-  /** Qué puede subir hoy. Se avisa una vez por día, al entrar y antes de la primera serie. */
+  /** Qué puede mejorar hoy: como mucho dos cosas, y no todos los días. Se avisa al entrar y antes de la primera serie. */
   const loadProposals = useEffectEvent(async (alive: () => boolean) => {
-    if (!boot || boot.doneToday || boot.prefs.visible.coachTips === false) { setProposals(null); return; }
-    const key = boot.brief.templateKey, hasPlan = Object.values(boot.prefs.plan).some(Boolean);
-    if (!session && (boot.brief.isRestDay || (boot.brief.activity && boot.brief.activity !== "calisthenics")) && hasPlan) { setProposals(null); return; }
-    const items = key ? (await getRoutine(key)).items : boot.brief.activity === "calisthenics" && !session ? await calisthenicsItems() : [];
-    const found = await getDayProposals(items, session);
+    const none: Notices = { tips: null, change: null };
+    if (!boot || boot.doneToday || boot.prefs.visible.coachTips === false) { setNotices(none); return; }
+    const hasPlan = Object.values(boot.prefs.plan).some(Boolean) || Object.values(boot.prefs.activityHabits).some(Boolean);
+    if (!session && boot.brief.isRestDay && hasPlan) { setNotices(none); return; }
+    const found = await getDayProposals(await itemsForDate(boot.brief.date, boot.prefs), session);
+    // Los cambios de rutina entran en el mismo tope del día.
+    const idea = found.items.length < MAX_PER_DAY ? await getProposal().catch(() => null) : null, key = idea ? `rutina:${idea.id}` : "";
+    const change = idea && pickForDay([{ exerciseId: key, waited: 0 }], await shownTips(), boot.brief.date).length ? idea : null;
     if (!alive()) return;
-    setProposals(found.items.length ? found : null);
+    applySteps(found.steps);
+    const next: Notices = { tips: found.items.length ? found : null, change };
+    setNotices(next);
     const asked = new URLSearchParams(window.location.search).get("page") === "proposals";
     if (asked) window.history.replaceState(null, "", window.location.pathname);
-    if (!found.items.length || session?.exercises.some((e) => e.sets.length)) return;
-    if (asked) setProposalsOpen("list"); else if (!proposalsSeen() && page === "today" && !tourOpen && !ride) setProposalsOpen("ask");
+    void markShown([...found.items.map((p) => p.exerciseId), ...(change ? [key] : [])]).catch(() => undefined);
+    if (asked) { setNoticesOpen(true); return; }
+    if (!pendingCount(next) || session?.exercises.some((e) => e.sets.length)) return;
+    if (!proposalsSeen() && page === "today" && !tourOpen && !ride) setNoticesOpen(true);
   });
   useEffect(() => {
     if (!loaded || loading) return;
@@ -203,6 +216,13 @@ export default function Home() {
     return () => { alive = false; window.clearTimeout(timer); };
   }, [loaded, loading, sessionId, tourOpen]);
   const visible = boot?.prefs.visible;
+
+  /** Correr y bici al aire libre abren el mapa solos, una vez. Si lo cierra, no insiste. */
+  function offerRide(current: Session | null) {
+    const exercise = currentSessionExercise(current), kind = routeKindOf(exercise?.exercise.name);
+    if (!exercise || !kind || exercise.sets.length || offeredRides.current.has(exercise.id)) return;
+    offeredRides.current.add(exercise.id); setTrainingCoachOpen(false); setRide(kind);
+  }
 
   useEffect(() => {
     if (!sessionId) return;
@@ -359,7 +379,7 @@ export default function Home() {
 
   async function startToday() {
     if (!boot) return;
-    if (session) { navigate("training"); return; }
+    if (session && !isStuckSession(session)) { navigate("training"); offerRide(session); return; }
     setLoading(true); setError("");
     try {
       const latest = await bootAgent();
@@ -367,7 +387,7 @@ export default function Home() {
       if (latest.brief.isRestDay) { setPage("coach"); return; }
       const created = await startSession(latest.brief.templateKey ?? undefined);
       setSession(created); setPage("training"); setCoachMessage("");
-      if (latest.brief.activity === "bike_outdoor") setRide("bike");
+      offerRide(created);
       if (latest.brief.activity === "bike_fixed") {
         setCoachVoiceMessage({ id: Date.now(), text: "Voy a hacer bicicleta fija ahora." });
         setTrainingCoachOpen(true);
@@ -531,7 +551,7 @@ export default function Home() {
   const userName = prefs?.profile.name ?? (survey.name || null);
   const openProfile = () => { setNameDraft(null); navigate("preferences"); };
   const mainHeader = (title?: string) => <TopBar title={title ? <h1 className="screen-title">{title}</h1> : undefined} name={userName} onProfile={openProfile} />;
-  const homeHeader = <TopBar name={userName} onProfile={openProfile} />;
+  const homeHeader = <TopBar name={userName} onProfile={openProfile} bell={{ count: boot ? pendingCount(notices) : 0, onOpen: () => setNoticesOpen(true) }} />;
   const bottomNav = <BottomNav page={page} features={features} onNavigate={navigate} />;
 
   if (ride && boot) return <main className="phone-app"><RouteTracker kind={ride} owner="app" onSave={saveRide} onClose={() => setRide(null)} /></main>;
@@ -541,7 +561,7 @@ export default function Home() {
   if (page === "coach" && boot && features.coach) return <main className={`phone-app coach-screen ${css.coachPage}`}><CoachChat {...restProps} boot={boot} session={session} onSession={(next) => {
     applySession(next);
     void bootAgent().then(setBoot).catch(() => undefined);
-    }} onStartTraining={() => void startToday()} onRide={setRide} onViewRoutine={() => navigate("routine")} onFinished={(reply) => void showSummary(reply)}
+    }} onStartTraining={() => void startToday()} onRide={() => offerRide(session)} onViewRoutine={() => navigate("routine")} onFinished={(reply) => void showSummary(reply)}
     initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} />{bottomNav}</main>;
 
   if (page === "routine") return <main className="phone-app routine-screen">{mainHeader("Mi rutina")}<RoutineScreen onTrain={trainDay} onLoaded={() => void bootAgent().then(setBoot).catch(() => undefined)} todaySession={session} allowedModes={prefs?.profile.trainingModes ?? ["weights"]} onCoach={features.coach ? () => navigate("coach") : undefined} />{bottomNav}</main>;
@@ -551,20 +571,20 @@ export default function Home() {
 
   if (page === "preferences" && prefs) return <main className="phone-app preferences-screen"><TopBar title={<h1 className="screen-title">Tu perfil</h1>} name={userName} onProfile={openProfile} onBack={() => navigate("today")} /><section className="preferences-content"><label className={css.nameRow}><span>Nombre de usuario</span><input value={nameDraft ?? userName ?? ""} maxLength={40} onChange={(event) => setNameDraft(event.target.value)} onBlur={() => { if (nameDraft !== null && nameDraft.trim() !== (userName ?? "")) void saveProfile({ name: nameDraft }).then((updated) => setBoot((current) => current ? { ...current, prefs: updated } : current)).catch((cause) => setError(errorText(cause))); }} /></label><ProfileGym name={userName} /><AccountAccess /><div className="notify-settings"><div><strong>Avisos en este celular</strong><small>Para el fin del descanso y los mensajes de tu gimnasio, incluso con la pantalla bloqueada.</small></div><label className="switch"><input type="checkbox" aria-label="Avisos en este celular" checked={alertsOn} disabled={prefsSaving} onChange={(event) => void toggleDeviceAlerts(event.target.checked)} /><i /></label></div><TestAlert onEnable={enableRestAlerts} /><InstallApp /><TestAccount onEnable={enableRestAlerts} /><p className="section-kicker">A TU MANERA</p><h1>Elegí qué querés ver.</h1><p className="preferences-intro">Podés mostrar u ocultar estas partes cuando quieras.</p><div className="preference-list">{VISIBLE_OPTIONS.map((option) => <label className="preference-row" key={option.key}><span><strong>{option.label}</strong><small>{option.description}</small></span><input type="checkbox" checked={prefs.visible[option.key] !== false} disabled={prefsSaving} onChange={(event) => void savePreferences({ visible: { [option.key]: event.target.checked } })} /><i /></label>)}</div><div className="plan-settings"><p className="section-kicker">QUÉ TOCA CADA DÍA</p>{DAY_OPTIONS.map((day) => <label className="plan-row" key={day.key}><span>{day.label}</span><select value={prefs.plan[day.key] ?? "rest"} disabled={prefsSaving} onChange={(event) => void savePreferences({ plan: { [day.key]: event.target.value === "rest" ? null : event.target.value as TemplateKey } })}><option value="rest">Descanso</option>{TEMPLATE_OPTIONS.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>)}</div><div className="notify-settings"><div><strong>Aviso del entrenamiento</strong><small>{process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ? "Te avisamos a la hora elegida, incluso con la app cerrada." : "Aviso cuando abras la app. Falta activar Push en segundo plano."}</small></div><label className="switch"><input type="checkbox" checked={prefs.notificationsEnabled} disabled={prefsSaving} onChange={(event) => void toggleWorkoutNotifications(event.target.checked)} /><i /></label></div><label className="notify-time"><span>Hora del aviso</span><input type="time" value={prefs.notifyTime} disabled={prefsSaving} onChange={(event) => void savePreferences({ notifyTime: event.target.value })} /></label><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { navigate("today"); setTourOpen(true); }}>Ver el recorrido de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={restartOnboarding}>Hacer la encuesta de nuevo</button><button className={`button button-secondary full-button ${css.tourAgain}`} onClick={() => { window.location.href = `${window.location.pathname}?nuevo=1`; }}>Empezar desde cero con una cuenta nueva</button><p className="survey-footnote">Tus entrenamientos y comidas no se borran al repetir la encuesta. Empezar desde cero crea otra cuenta anónima.</p>{prefsSaving && <p className="saving-copy">Guardando…</p>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
 
-  if (page === "calendar" && features.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setCalendarMode("list")} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{bottomNav}</main>;
+  if (page === "calendar" && features.calendar) return <main className="phone-app calendar-screen">{mainHeader("Calendario")}<section className="calendar-content"><p className="section-kicker">TU PLAN Y TUS ENTRENAMIENTOS</p><div className="calendar-title-row"><button aria-label="Mes anterior" onClick={() => void moveCalendarMonth(-1)}>‹</button><h1>{monthLabel}</h1><button aria-label="Mes siguiente" onClick={() => void moveCalendarMonth(1)}>›</button></div><div className="calendar-modes"><button className={calendarMode === "list" ? "active" : ""} onClick={() => setCalendarMode("list")}>Lista</button><button className={calendarMode === "month" ? "active" : ""} onClick={() => setCalendarMode("month")}>Mes</button></div>{calendarLoading ? <p className="loading-copy">Cargando calendario…</p> : calendarMode === "list" ? <div className="calendar-list">{calendarDays.map((day) => <CalendarListItem day={day} key={day.date} onOpen={() => setOpenDay(day)} />)}</div> : <div className="month-grid"><div className="weekday-grid">{["L", "M", "M", "J", "V", "S", "D"].map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div><div className="date-grid">{blankCalendarDays.map((blank) => <span className="date-blank" key={blank} />)}{calendarDays.map((day) => <button key={day.date} className={`date-cell ${day.isToday ? "today" : ""} ${day.done ? "done" : ""} ${day.planned ? "planned" : ""}`} onClick={() => setOpenDay(day)} aria-label={`${day.date}: ${day.done?.title ?? day.plannedTitle ?? "Descanso"}`}><span>{datePart(day.date)}</span>{(day.done || day.planned) && <i />}</button>)}</div><p className="calendar-legend"><span className="legend-plan" /> Planificado <span className="legend-done" /> Entrenado</p></div>}{error && <p className="inline-error">{error}</p>}</section>{openDay && <DaySheet day={openDay} onClose={() => setOpenDay(null)} />}{bottomNav}</main>;
 
   if (page === "history" && features.history) return <main className="phone-app history-screen">{mainHeader("Historial")}<HistoryScreen showFood={features.food} />{bottomNav}</main>;
 
   if (page === "training" && session) return <>
     <TrainingScreen session={session} rest={{ left: restLeft, running: timerRunning, started: restStarted }} showTimer={visible?.timer !== false} showCoach={features.coach}
-      busy={saving} error={error} tip={coachMessage} alertsOn={alertsOn}
-      onBack={() => navigate("today")} onCoach={() => setTrainingCoachOpen(true)} onLog={saveSet} onFinish={() => void change(async () => { const r = await closeWorkout(session); finishLocally(r.routine ? { ...r.summary, message: savedRoutineText(r.routine) } : r.summary); })}
+      busy={saving || loading} error={error} tip={coachMessage} alertsOn={alertsOn}
+      onBack={() => navigate("today")} onReload={() => void startToday()} onCoach={() => setTrainingCoachOpen(true)} onLog={saveSet} onFinish={() => void change(async () => { const r = await closeWorkout(session); finishLocally(r.routine ? { ...r.summary, message: savedRoutineText(r.routine) } : r.summary); })}
       onFeel={(feel) => void change(async () => { const r = await rateLastSet(session, feel); applySession(r.session); setCoachMessage(r.message); })}
       onWarmup={(e, data) => void change(async () => applySession(data ? await recordPerformed(session, e, 1, data.reps, data.weightKg, { warmup: true }) : await setWarmupDone(session, e.id, false)))}
       onSwap={() => void change(async () => { const active = currentSessionExercise(session); if (!active) return; const r = await swapExercise(active.id); applySession(r.session); setCoachMessage(r.message); })}
       onPick={(e) => void change(async () => applySession((await activateExercise(session, e.exercise, boot?.brief.templateKey)).session))}
       onRide={setRide} onRest={(seconds, running) => persistRest(seconds, running)} onSkipRest={resetRest} onEnableAlerts={enableRestAlerts} />
-    {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach"><CoachChat onClose={() => setTrainingCoachOpen(false)} onRide={setRide} boot={boot} session={session}
+    {trainingCoachOpen && boot && <section className="training-coach-panel" aria-label="Coach"><CoachChat onClose={() => setTrainingCoachOpen(false)} onRide={() => offerRide(session)} boot={boot} session={session}
       onSession={(next) => { applySession(next); void bootAgent().then(setBoot).catch(() => undefined); }} {...restProps} onFinished={(reply) => void showSummary(reply)}
       initialMessage={coachVoiceMessage} onInitialMessageConsumed={() => setCoachVoiceMessage(undefined)} /></section>}
   </>;
@@ -574,16 +594,16 @@ export default function Home() {
     {boot && <HomeScreen boot={boot} session={session} name={userName} features={features} busy={loading} onLoadRoutine={() => {
       if (boot.brief.activity) { void startToday(); return; }
       navigate("coach");
-    }} onTrain={() => navigate("training")} onNavigate={navigate} onRide={setRide} proposals={proposals?.items.length ?? 0} onProposals={() => setProposalsOpen("list")} />}
-    {proposals && proposalsOpen && !tourOpen && <DayProposals proposals={proposals} listed={proposalsOpen === "list"} onClose={() => { markProposalsSeen(); setProposalsOpen(null); }} />}
+    }} onTrain={() => { navigate("training"); offerRide(session); }} onNavigate={navigate} />}
+    {noticesOpen && !tourOpen && <DayProposals notices={notices} onChange={() => setNotices((n) => ({ ...n, change: null }))} onClose={() => { markProposalsSeen(); setNoticesOpen(false); refreshBell((n) => n + 1); }} />}
     {error && <p className="inline-error" role="alert">{error}</p>}
     {bottomNav}
     {tourOpen && boot && !loading && <Tour features={features} onDone={() => { setTourOpen(false); if (features.coach) navigate("coach"); }} />}
   </main>;
 }
 
-function CalendarListItem({ day }: { day: CalendarDay }) {
-  return <article className={`calendar-day-card ${day.isToday ? "today" : ""}`}><div className="calendar-date"><strong>{datePart(day.date)}</strong><span>{new Intl.DateTimeFormat("es-AR", { weekday: "short", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${day.date}T12:00:00`))}</span></div><div className="calendar-day-info">{day.done ? <><span className="day-done-label">HECHO</span><strong>{day.done.title}</strong><small>{dayStats(day.done).join(" · ")}</small></> : day.plannedTitle ? <><span className="day-plan-label">PLAN</span><strong>{day.plannedTitle}</strong><small>{day.isToday ? "Para hoy" : "Planificado"}</small></> : <><strong className="rest-label">Descanso</strong><small>Sin entrenamiento planificado</small></>}</div>{day.isToday && <span className="today-badge">HOY</span>}</article>;
+function CalendarListItem({ day, onOpen }: { day: CalendarDay; onOpen: () => void }) {
+  return <button type="button" onClick={onOpen} className={`calendar-day-card ${day.isToday ? "today" : ""}`}><div className="calendar-date"><strong>{datePart(day.date)}</strong><span>{new Intl.DateTimeFormat("es-AR", { weekday: "short", month: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(new Date(`${day.date}T12:00:00`))}</span></div><div className="calendar-day-info">{day.done ? <><span className="day-done-label">HECHO</span><strong>{day.done.title}</strong><small>{dayStats(day.done).join(" · ")}</small></> : day.plannedTitle ? <><span className="day-plan-label">PLAN</span><strong>{day.plannedTitle}</strong><small>{day.isToday ? "Para hoy" : day.date < argDate() ? "No lo registraste" : "Planificado"}</small></> : <><strong className="rest-label">Descanso</strong><small>Sin entrenamiento planificado</small></>}</div>{day.isToday ? <span className="today-badge">HOY</span> : (day.done || day.plannedTitle) && <span className="calendar-open" aria-hidden="true">›</span>}</button>;
 }
 
 /** Dos tonos cortos al terminar el descanso. */

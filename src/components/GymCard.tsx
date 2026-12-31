@@ -24,12 +24,13 @@ export default function GymCard({ onStaff, onBook }: { onStaff: () => void; onBo
 
   const gym = home?.gym ?? null;
   return <>
+    <button className={css.book} onClick={onBook}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5" /><path d="M7 3v4m10-4v4M3 10h18M9 15.5l2 2 4-4" /></svg>
+      <span><strong>{next ? `Vas ${slotDay(next.startsAt)} a las ${next.time}` : "Reservar mi lugar"}</strong>{next && <small>{next.name}. Tocá para ver o cambiar.</small>}</span>
+      <i aria-hidden="true">›</i>
+    </button>
+    {error && <p className="inline-error" role="alert">{error}</p>}
     {gym && home?.messages.map((m) => <section key={m.id} className={`${css.card} ${css.message}`}><small>{gym.name.toUpperCase()}</small><p>{m.body}</p><button className={css.small} disabled={busy} onClick={() => void run(() => markMessageRead(m.id))}>Entendido</button></section>)}
     {gym && gym.role !== "member" && <button className={`${css.card} ${css.link}`} onClick={onStaff}><div><small>{gym.name.toUpperCase()}</small><h3>Panel del equipo</h3><p>Socios, quién viene hoy y a quién hablarle.</p></div><span aria-hidden="true">›</span></button>}
-    <section className={css.card}>
-      <div className={css.head}><div><small>{next ? next.name.toUpperCase() : "MI GIMNASIO"}</small><h3>{next ? `Vas ${slotDay(next.startsAt)} a las ${next.time}` : "¿Cuándo venís?"}</h3></div>
-        <button className={css.small} onClick={onBook}>{next ? "Ver clases" : "Reservar"}</button></div>
-      {error && <p className="inline-error" role="alert">{error}</p>}
-    </section>
   </>;
 }

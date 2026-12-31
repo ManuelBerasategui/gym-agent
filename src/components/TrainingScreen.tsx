@@ -2,7 +2,7 @@
 
 import { effortLabel, effortUnit, isTimed } from "@/lib/effort";
 import { useState } from "react";
-import { BUILDING_TITLE, countedExercises, currentSessionExercise, isExerciseDone, isOpenSession, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
+import { BUILDING_TITLE, countedExercises, currentSessionExercise, isExerciseDone, isOpenSession, isStuckSession, shouldAskWarmup, WARMUP_QUESTION } from "@/lib/adaptive";
 import { exerciseVideo } from "@/lib/exercise-videos";
 import type { Feel, Session, SessionExercise } from "@/types/gym";
 import { CoachIcon } from "./AppShell";
@@ -41,6 +41,8 @@ type Props = {
   onSwap: () => void;
   onPick: (exercise: SessionExercise) => void;
   onFinish: () => void;
+  /** El entrenamiento quedó creado sin ejercicios: los vuelve a cargar. */
+  onReload: () => void;
   onRest: (seconds: number, running: boolean) => void;
   onSkipRest: () => void;
   /** null si quedaron activados; si no, qué falta. */
@@ -52,7 +54,7 @@ type Props = {
 export default function TrainingScreen(p: Props) {
   const { session, rest } = p;
   const active = currentSessionExercise(session);
-  const open = isOpenSession(session);
+  const open = isOpenSession(session), stuck = isStuckSession(session);
   const counted = countedExercises(session);
   const doneCount = counted.filter((e) => open ? e.sets.length && e.id !== active?.id : isExerciseDone(e)).length;
   const sets = counted.reduce((n, e) => n + e.sets.length, 0);
@@ -99,9 +101,9 @@ export default function TrainingScreen(p: Props) {
       {askWarmup && !warming && <div className={css.warmup}><span>{WARMUP_QUESTION}</span><button disabled={p.busy} onClick={() => setWarmingId(active.id)}>Sí</button><button disabled={p.busy} onClick={() => p.onWarmup(active, null)}>No</button></div>}
       <div className={css.sets}><span>{warming ? <strong>Entrada en calor</strong> : cardio ? "Actividad" : <>Serie <b>{active.sets.length + 1}</b>{active.targetSets > 0 && !reached && ` de ${active.targetSets}`}</>}</span>
         {warming ? <small>No cuenta como serie</small> : active.previous && <small>La última vez: {noLoad || timed ? effortLabel(active.exercise, active.previous) : `${num(active.previous.weightKg)} kg × ${active.previous.reps}`}</small>}</div>
-      {proposed?.raised && <p className={css.proposed}>Propuesta de hoy: {proposed.weightKg !== undefined ? `esta serie con ${num(proposed.weightKg)} kg` : `llegar a ${proposed.reps}`}.</p>}
+      {proposed?.raised && <p className={css.proposed}>Mejora de hoy: {cardio ? `hacerlo en ${proposed.reps} minutos` : proposed.weightKg !== undefined ? `esta serie con ${num(proposed.weightKg)} kg` : `llegar a ${proposed.reps}`}.</p>}
       {reached && <p className={css.proposed}>Completaste {active.sets.length === 1 ? "la serie" : `las ${active.sets.length} series`}. Sumá otra o decile al coach qué ejercicio sigue.</p>}
-      {outdoor && <button className={routeCss.mapButton} disabled={p.busy} onClick={() => p.onRide(outdoor)}>Salir con mapa</button>}
+      {outdoor && <button className={routeCss.mapButton} disabled={p.busy} onClick={() => p.onRide(outdoor)}>Abrir el mapa</button>}
       <div className={css.entry}>
         {!noLoad && <Stepper label={active.exercise.modality === "calisthenics" ? "LASTRE (KG)" : "KILOS"} value={entry.weight} mode="decimal" onChange={(weight) => change({ weight })}
           onStep={(dir) => { const w = parse(entry.weight) || 0; change({ weight: num(Math.max(0, w + dir * weightStep(dir < 0 ? w - 0.01 : w))) }); }} />}
@@ -111,9 +113,9 @@ export default function TrainingScreen(p: Props) {
           onStep={(dir) => setDistance({ key, km: num(Math.max(0, (parse(km) || 0) + dir * 0.5)) })} />}
       </div>
     </section> : <section className={css.empty}>
-      <p className="section-kicker">{open ? "ARMANDO TU RUTINA" : "RUTINA COMPLETA"}</p>
-      <h1>{open ? sets ? "¿Qué ejercicio sigue?" : "¿Con qué ejercicio arrancás?" : "Hiciste todo lo de hoy."}</h1>
-      <p>{open ? "Decíselo al coach. Lo que vayas haciendo queda guardado como tu rutina." : "Podés cerrar el entrenamiento o decirle al coach si vas a sumar algo más."}</p>
+      <p className="section-kicker">{open ? "ARMANDO TU RUTINA" : stuck ? "FALTA CARGARLA" : "RUTINA COMPLETA"}</p>
+      <h1>{open ? sets ? "¿Qué ejercicio sigue?" : "¿Con qué ejercicio arrancás?" : stuck ? "No se cargaron los ejercicios." : "Hiciste todo lo de hoy."}</h1>
+      <p>{open ? "Decíselo al coach. Lo que vayas haciendo queda guardado como tu rutina." : stuck ? "Tocá el botón y te los cargo." : "Podés cerrar el entrenamiento o decirle al coach si vas a sumar algo más."}</p>
     </section>}
 
     {p.error && <p className="inline-error" role="alert">{p.error}</p>}
@@ -144,6 +146,7 @@ export default function TrainingScreen(p: Props) {
       {active && warming ? <button className="button button-primary" disabled={p.busy || !(Number(entry.reps) > 0) || !(noLoad || parse(entry.weight) >= 0)} onClick={() => p.onWarmup(active, { reps: Math.round(Number(entry.reps)), weightKg: noLoad ? 0 : parse(entry.weight) })}>{p.busy ? "Guardando…" : "Anotar entrada en calor"}</button>
         : active ? <button className="button button-primary" disabled={p.busy} onClick={() => p.onLog(active, Number(entry.reps), noLoad ? 0 : parse(entry.weight), cardio && parse(km) > 0 ? parse(km) : undefined)}>{p.busy ? "Guardando…" : cardio ? "Registrar actividad" : "Registrar serie"}</button>
         : open ? <button className="button button-primary" onClick={p.onCoach}>Hablar con el coach</button>
+        : stuck ? <button className="button button-primary" disabled={p.busy} onClick={p.onReload}>{p.busy ? "Cargando…" : "Cargar ejercicios"}</button>
         : <button className="button button-primary" disabled={p.busy} onClick={p.onFinish}>Cerrar entrenamiento</button>}
       {p.showCoach && <button className={css.coach} onClick={p.onCoach} aria-label="Hablar con el coach"><CoachIcon /></button>}
     </div>

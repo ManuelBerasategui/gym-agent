@@ -99,6 +99,8 @@ export const BUILDING_TITLE = "Armando mi rutina";
 export const FREE_TITLE = "Entrenamiento libre";
 /** Sin lista cerrada de ejercicios: terminar uno no significa terminar el día. */
 export const isOpenSession = (session: Session | null) => session?.title === BUILDING_TITLE || session?.title === FREE_TITLE;
+/** Creada pero sin ningún ejercicio: no es "ya terminaste", es que falta cargarla. */
+export const isStuckSession = (session: Session | null) => Boolean(session) && !session!.exercises.length && !isOpenSession(session);
 export const isExerciseDone = (e: SessionExercise) => Boolean(e.stoppedEarly) || (e.targetSets > 0 && e.sets.length >= e.targetSets);
 /** Los que cuentan para "ejercicio 3 de 6": los que se saltearon sin hacer ninguna serie quedan afuera. */
 export const countedExercises = (session: Session | null) => session?.exercises.filter((e) => !(e.stoppedEarly && !e.sets.length)) ?? [];

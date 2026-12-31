@@ -13,7 +13,6 @@ import DayLog from "./DayLog";
 import { RestBar } from "./RestBar";
 import CardioTracker from "./CardioTracker";
 import { routeKindOf } from "@/lib/route";
-import type { RouteKind } from "@/lib/route";
 import type { CardioPoint } from "@/types/gym";
 
 type Props = {
@@ -21,7 +20,8 @@ type Props = {
   session: Session | null;
   onSession: (session: Session | null) => void; // refrescar la app cuando el coach cambia algo
   onStartTraining?: () => void;
-  onRide?: (kind: RouteKind) => void;
+  /** Dijo que sale a correr o en bici: se abre el mapa. */
+  onRide?: () => void;
   onViewRoutine?: () => void;
   onFinished?: (reply: string) => void;
   /** Pone el descanso en la sesión que quedó; 0 lo corta. */
@@ -115,6 +115,9 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
   }, [chatReady, messages.length, initialMessage]);
 
   const current = currentSessionExercise(session);
+  // "Voy a correr": después de contestar, el mapa se abre solo.
+  const goingOut = Boolean(chatReady && !busy && !state.asking && current && !current.sets.length && routeKindOf(current.exercise.name));
+  useEffect(() => { if (!goingOut || !onRide) return; const timer = window.setTimeout(onRide, 1200); return () => window.clearTimeout(timer); }, [goingOut, onRide]);
   const { brief } = boot;
 
   function persistConversation(nextMessages: ChatMessage[], nextState: ChatState) {
@@ -295,7 +298,6 @@ export default function CoachChat({ boot, session, onSession, onStartTraining, o
         </div>}
         {sendingVoice && <VoiceBubble state={voice.state} onRetry={voice.retry} onDiscard={voice.discard} />}
         {busy && <div className={`${css.msg} ${css.agent}`}>Pensando…</div>}
-        {onRide && !state.asking && !busy && current && !current.sets.length && routeKindOf(current.exercise.name) && <button className={css.viewRoutine} onClick={() => onRide(routeKindOf(current.exercise.name)!)}><span>Salir con mapa</span><b aria-hidden="true">→</b></button>}
         {!onClose && session && onStartTraining && <button className={css.viewRoutine} onClick={onStartTraining}><span>Ir al entrenamiento</span><b aria-hidden="true">→</b></button>}
       </div>
       {session && !state.asking && <div className={css.chips}>

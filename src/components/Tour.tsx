@@ -9,7 +9,7 @@ type Step = { target: string; title: string; text: string };
 
 function stepsFor(f: Features): Step[] {
   return [
-    { target: "week", title: "Tu semana", text: "Los días con tilde son los que ya entrenaste." },
+    { target: "bell", title: "Notificaciones", text: "Cuando te conviene subir algo, el coach te lo deja acá." },
     ...(f.history ? [{ target: "nav-history", title: "Tu progreso", text: "Cómo venís en cada ejercicio, semana a semana." }] : []),
     ...(f.coach ? [{ target: "nav-coach", title: "Tu coach", text: "Todo pasa por acá: arma tu rutina, anota lo que hacés y te responde lo que quieras. Hablale o escribile." }] : []),
   ];

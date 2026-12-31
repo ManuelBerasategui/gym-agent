@@ -12,10 +12,14 @@ export function featuresOf(visible?: Record<string, boolean>): Features {
 }
 
 /** Encabezado de todas las pantallas: título a la izquierda, perfil a la derecha. */
-export function TopBar({ title, name, onProfile, onBack }: { title?: ReactNode; name?: string | null; onProfile: () => void; onBack?: () => void }) {
+export function TopBar({ title, name, onProfile, onBack, bell }: { title?: ReactNode; name?: string | null; onProfile: () => void; onBack?: () => void; /** Notificaciones: cuántas hay sin decidir. */ bell?: { count: number; onOpen: () => void } }) {
   return <header className={`app-header ${css.topBar}`}>
     {onBack ? <button className={css.back} onClick={onBack} aria-label="Volver">‹</button> : null}
     <div className={css.topTitle}>{title ?? <span className="wordmark">COACH</span>}</div>
+    {bell && <button className={css.bell} onClick={bell.onOpen} data-tour="bell" aria-label={bell.count ? `Notificaciones: ${bell.count} sin ver` : "Notificaciones"}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10Z" /><path d="M10 20a2.2 2.2 0 0 0 4 0" /></svg>
+      {bell.count > 0 && <b aria-hidden="true">{bell.count}</b>}
+    </button>}
     <button className={css.avatar} onClick={onProfile} aria-label="Perfil y preferencias" data-tour="profile">
       {name?.trim() ? name.trim()[0].toUpperCase() : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>}
     </button>

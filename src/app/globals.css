@@ -574,3 +574,13 @@ body:has(.phone-app) { background: #e8edf4; }
   .training-coach-panel { width:min(560px,calc(100vw - 48px)); height:min(88dvh,820px); }
 }
 .notify-settings .switch { position:relative; display:flex; flex:0 0 38px; align-items:center; min-height:44px; }
+
+/* Calendario: cada día se toca y abre su rutina */
+button.calendar-day-card { width:100%; box-sizing:border-box; grid-template-columns:48px minmax(0,1fr) auto; min-height:76px; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.calendar-content,.calendar-list { min-width:0; max-width:100%; }
+.calendar-day-info strong { font-size:16px; overflow-wrap:anywhere; }
+.calendar-day-info small,.calendar-date span { font-size:13px; }
+.calendar-open { color:#6b7884; font-size:24px; }
+.calendar-date span { white-space:nowrap; }
+button.calendar-day-card { grid-template-columns:56px minmax(0,1fr) auto; }
+.calendar-day-info .day-done-label,.calendar-day-info .day-plan-label,.calendar-day-card .today-badge { font-size:12px; letter-spacing:.4px; }

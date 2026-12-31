@@ -41,18 +41,18 @@ async function findCandidate(routines: Routine[], skip: Set<string>, variety: "r
     for (const it of r.items) {
       const h = hist.get(it.exerciseId) ?? [];
       const base = { routineKey: r.key, exerciseId: it.exerciseId, exerciseName: it.name };
-      // 1. Trabado: 3 veces seguidas con el mismo peso sin llegar a las repes.
-      if (variety !== "repeat" && h.length >= 3 && h.slice(0, 3).every((s) => s.weight === h[0].weight && s.reps < it.reps)) {
+      // 1. Trabado: 5 veces seguidas con el mismo peso sin llegar a las repes.
+      if (variety !== "repeat" && h.length >= 5 && h.slice(0, 5).every((s) => s.weight === h[0].weight && s.reps < it.reps)) {
         const a = alt(it, r);
         if (a && !skip.has(`swap:${it.exerciseId}`))
           return { ...base, kind: "swap", toExerciseId: a.id, toExerciseName: a.name,
-            message: `En ${it.name} venís trabado en ${kg(h[0].weight)} kg hace 3 entrenamientos. ¿Probamos ${a.name} un par de semanas? Cambiar el estímulo suele destrabar.` };
+            message: `En ${it.name} venís trabado en ${kg(h[0].weight)} kg hace 5 entrenamientos. ¿Probamos ${a.name} un par de semanas? Cambiar el estímulo suele destrabar.` };
       }
-      // 2. Le sobra: 2 veces seguidas pasó las repes con el mismo peso.
-      if (h.length >= 2 && h.slice(0, 2).every((s) => s.reps >= it.reps + 2) && it.sets < 5 && !skip.has(`add_set:${it.exerciseId}`))
-        return { ...base, kind: "add_set", message: `${it.name} te está saliendo cómodo: pasaste las ${it.reps} repes dos veces. ¿Le sumamos una serie? Quedaría ${it.sets + 1}×${it.reps}.` };
-      // 3. Mucho tiempo igual: 8 o más entrenamientos con el mismo ejercicio.
-      if (variety !== "repeat" && h.length >= 8) {
+      // 2. Con el propio cuerpo, le sobra: 4 veces seguidas pasó las repes. Con peso, lo que corresponde es subir kilos (progression.ts).
+      if (h.length >= 4 && h.slice(0, 4).every((s) => s.weight === 0 && s.reps >= it.reps + 2) && it.sets < 5 && !skip.has(`add_set:${it.exerciseId}`))
+        return { ...base, kind: "add_set", message: `${it.name} te está saliendo cómodo: pasaste las ${it.reps} repes cuatro veces seguidas. ¿Le sumamos una serie? Quedaría ${it.sets + 1}×${it.reps}.` };
+      // 3. Mucho tiempo igual: 16 o más entrenamientos con el mismo ejercicio.
+      if (variety !== "repeat" && h.length >= 16) {
         const a = alt(it, r);
         if (a && !skip.has(`rotate:${it.exerciseId}`))
           return { ...base, kind: "rotate", toExerciseId: a.id, toExerciseName: a.name,

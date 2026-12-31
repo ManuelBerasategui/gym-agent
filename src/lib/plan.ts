@@ -2,10 +2,11 @@ import { nowDate, sessionDay } from "@/lib/clock";
 import { supabase } from "@/lib/supabase";
 import { ensureAuth, loadSession, loadPrevious } from "@/lib/gym";
 import { getRoutine } from "@/lib/routines";
-import type { DailyBrief, DayKey, ExerciseSuggestion, RoutineItem, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
-import { dayPlan, argDate } from "@/lib/schedule-model";
-import { workHistory, type ExerciseHistory } from "@/lib/day-plan";
-import { progressionFor, workingWeight, type Progression } from "@/lib/progression";
+import type { ActivityKind, DailyBrief, DayKey, ExerciseSuggestion, RoutineItem, Session, TemplateKey, UserPrefs, UserProfile } from "@/types/gym";
+import { isStuckSession } from "@/lib/adaptive";
+import { dayPlan, argDate, dayOf } from "@/lib/schedule-model";
+import { shownTips, workHistory, type ExerciseHistory } from "@/lib/day-plan";
+import { pickForDay, progressionFor, workingWeight, type Progression } from "@/lib/progression";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -185,7 +186,9 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     if (done) lastByExercise.set(row.exercise_id, { stopped: row.stopped_early, done, target: row.target_sets });
   }
   const work = await workHistory(routine.items.map((it) => it.exerciseId)).catch(() => new Map<string, ExerciseHistory>());
-  const proposals: Progression[] = [];
+  // Solo se cuenta lo que hoy corresponde ofrecer: como mucho dos, y las subidas ya empezadas.
+  const found = routine.items.flatMap((it) => { const h = work.get(it.exerciseId), p = h && progressionFor({ ...h, sets: it.sets, reps: it.reps }); return p ? [p] : []; });
+  const picked: Progression[] = [...found.filter((p) => p.step), ...pickForDay(found, await shownTips(), date)];
   const suggestions: ExerciseSuggestion[] = routine.items.map((it): ExerciseSuggestion => {
     const prev = history.get(it.exerciseId);
     const last = lastByExercise.get(it.exerciseId);
@@ -203,19 +206,16 @@ export async function getDailyBrief(templateOverride?: TemplateKey): Promise<Dai
     }
     // El peso no sube solo: se arranca con el de siempre y la mejora se propone aparte, en una serie.
     const h = work.get(it.exerciseId), w = workingWeight(h?.days ?? []) ?? prev.weightKg;
-    const p = h ? progressionFor({ ...h, sets: it.sets, reps: it.reps }) : null;
-    if (p) proposals.push(p);
+    const p = picked.find((x) => x.exerciseId === it.exerciseId);
     return { exerciseName: it.name, lastWeightKg: prev.weightKg, suggestedWeightKg: w,
       text: p ? `${p.reason} ${p.message}` : `${it.name}: ${it.sets}×${it.reps} con ${kg(w)} kg, como venís haciendo.` };
   });
   const unfinished = suggestions.find((s) => lastByExercise.get(routine.items.find((i) => i.name === s.exerciseName)?.exerciseId ?? "")?.stopped);
-  const headline = unfinished ? unfinished.text : proposals.length
-    ? `Propuesta para hoy: ${proposals[0].message.charAt(0).toLowerCase()}${proposals[0].message.slice(1)}`
-    : "Arrancá cuando quieras y contame cómo te va.";
+  const headline = unfinished ? unfinished.text : "Arrancá cuando quieras y contame cómo te va.";
   return {
     date, templateKey: key, isRestDay: false, title: tpl.title,
     notificationTitle: "¿Vas a entrenar hoy?",
-    notificationBody: proposals.length ? `Hoy toca ${tpl.title.toLowerCase()}. ${proposals[0].message}` : `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí la app y confirmale al coach.`, headline, suggestions,
+    notificationBody: `Hoy tenías ${tpl.title.toLowerCase()} en tu plan. Abrí la app y confirmale al coach.`, headline, suggestions,
   };
 }
 
@@ -231,12 +231,26 @@ export async function showBriefNotification(brief: DailyBrief): Promise<boolean>
 
 /** Lo que se arma en un día de calistenia si no pidió otra cosa. El aviso diario usa los mismos: push-worker. */
 export const CALISTHENICS = ["Flexiones de brazos", "Dominadas", "Elevación de piernas"];
-export async function calisthenicsItems(): Promise<RoutineItem[]> {
-  const extras = todayItems(await getPrefs());
-  if (extras.length) return extras as RoutineItem[];
-  const { data, error } = await supabase.from("exercises").select("id, name, default_sets, default_reps").in("name", CALISTHENICS).is("owner", null);
+/** Lo que se carga en un día de actividad si no eligió nada. */
+const ACTIVITY_DEFAULTS: Record<ActivityKind, string[]> = { bike_outdoor: ["Bicicleta al aire libre"], bike_fixed: ["Bicicleta fija"], cardio: ["Correr"], calisthenics: CALISTHENICS };
+
+/** Los ejercicios que tocan en una fecha, con series y repeticiones. Vacío = descanso. */
+export async function itemsForDate(date: string, known?: UserPrefs): Promise<RoutineItem[]> {
+  const prefs = known ?? await getPrefs(), plan = dayPlan(prefs, date);
+  if (!plan) return [];
+  const extras = (prefs.trainingExtraItems[date] ?? prefs.trainingExtraItems[dayOf(date)] ?? []) as RoutineItem[];
+  if (plan.kind === "gym") {
+    const modes = prefs.trainingExtras[dayOf(date)] ?? [];
+    return [...(await getRoutine(plan.key)).items, ...await defaultItems([...(modes.includes("cardio") ? ["Correr"] : []), ...(modes.includes("calisthenics") ? ["Flexiones de brazos", "Dominadas"] : [])]), ...extras];
+  }
+  if (plan.activity.startsWith("bike") || !extras.length) return [...await defaultItems(ACTIVITY_DEFAULTS[plan.activity]), ...extras];
+  return extras;
+}
+async function defaultItems(names: string[]): Promise<RoutineItem[]> {
+  if (!names.length) return [];
+  const { data, error } = await supabase.from("exercises").select("id, name, default_sets, default_reps, modality, equipment").in("name", names).is("owner", null);
   if (error) throw new Error(error.message);
-  return (data ?? []).map((e: any) => ({ exerciseId: e.id, name: e.name, sets: e.default_sets, reps: e.default_reps, weightKg: 0 }));
+  return names.flatMap((name) => { const e = (data ?? []).find((x: any) => x.name === name) as any; return e ? [{ exerciseId: e.id, name, sets: e.default_sets, reps: e.default_reps, weightKg: 0, modality: e.modality, equipment: e.equipment }] : []; });
 }
 
 /** Devuelve la sesión activa de hoy o null si no hay ninguna cargada (estado "no hay rutinas cargadas"). */
@@ -252,33 +266,37 @@ export async function findTodaySession(): Promise<Session | null> {
 export async function startSession(templateKey?: TemplateKey): Promise<Session> {
   const uid = await ensureAuth();
   const existing = await findTodaySession();
-  if (existing) return existing;
+  if (existing && !isStuckSession(existing)) return existing;
   const brief = await getDailyBrief(templateKey);
+  // Quedó creada sin ejercicios (se cortó a la mitad): se rehace en vez de darla por terminada.
+  if (existing) {
+    const { error } = await supabase.from("sessions").delete().eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  }
   if (brief.activity) {
     const prefs = await getPrefs();
     const customExtras = todayItems(prefs);
-    const names = brief.activity === "bike_outdoor" ? ["Bicicleta al aire libre"] : brief.activity === "bike_fixed" ? ["Bicicleta fija"]
-      : customExtras.length ? [] : brief.activity === "cardio" ? ["Correr"] : CALISTHENICS;
+    const names = customExtras.length && !brief.activity.startsWith("bike") ? [] : ACTIVITY_DEFAULTS[brief.activity];
     const [{ data: activities, error: activityError }, { data: customCatalog, error: customError }] = await Promise.all([
-      names.length ? supabase.from("exercises").select("id, rest_seconds, default_sets, default_reps, default_weight_kg").in("name", names)
+      names.length ? supabase.from("exercises").select("id, name, rest_seconds, default_sets, default_reps, default_weight_kg").in("name", names).is("owner", null)
         : Promise.resolve({ data: [], error: null } as any),
       customExtras.length ? supabase.from("exercises").select("id, rest_seconds").in("id", customExtras.map((item) => item.exerciseId))
         : Promise.resolve({ data: [], error: null } as any),
     ]);
-    if (activityError || customError || (names.length && !activities?.length)) throw new Error(activityError?.message ?? customError?.message ?? "No encontré la actividad en el catálogo.");
+    if (activityError || customError || names.some((name) => !activities?.some((item: any) => item.name === name))) throw new Error(activityError?.message ?? customError?.message ?? "No encontré la actividad en el catálogo.");
     const { data: activitySession, error: sessionError } = await supabase.from("sessions").insert({ user_id: uid, title: brief.title, ...sessionDay() }).select("id").single();
     if (sessionError || !activitySession) throw new Error(sessionError?.message ?? "No pude iniciar la actividad.");
     const entries = names.map((name, index) => {
       const exercise = activities.find((item: any) => item.name === name) as any;
       return { session_id: activitySession.id, user_id: uid, exercise_id: exercise.id, position: index + 1,
         target_sets: exercise.default_sets, target_reps: exercise.default_reps, target_weight_kg: Number(exercise.default_weight_kg), rest_seconds: exercise.rest_seconds };
-    }).filter((item) => item.exercise_id);
+    });
     const customRows = customExtras.map((item, index) => ({ session_id: activitySession.id, user_id: uid,
       exercise_id: item.exerciseId, position: entries.length + index + 1, target_sets: item.sets,
       target_reps: item.reps, target_weight_kg: item.weightKg,
       rest_seconds: customCatalog?.find((exercise: any) => exercise.id === item.exerciseId)?.rest_seconds ?? 60 }));
     const { error: entriesError } = await supabase.from("session_exercises").insert([...entries, ...customRows]);
-    if (entriesError) throw new Error(entriesError.message);
+    if (entriesError) { await supabase.from("sessions").delete().eq("id", activitySession.id); throw new Error(entriesError.message); }
     return loadSession(activitySession.id);
   }
   const key = brief.templateKey ?? templateKey ?? "push";
@@ -293,7 +311,7 @@ export async function startSession(templateKey?: TemplateKey): Promise<Session> 
     rest_seconds: (exs ?? []).find((e: any) => e.id === it.exerciseId)?.rest_seconds ?? 90,
   }));
   const { error: iErr } = await supabase.from("session_exercises").insert(rows as any[]);
-  if (iErr) throw new Error(iErr.message);
+  if (iErr) { await supabase.from("sessions").delete().eq("id", s.id); throw new Error(iErr.message); }
   const prefs = await getPrefs();
   const extraModes = prefs.trainingExtras[todayKey()] ?? [];
   const customExtras = todayItems(prefs);

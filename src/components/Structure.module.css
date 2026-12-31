@@ -177,3 +177,11 @@
 .proposalActions{display:flex;gap:8px}.proposalActions>*{flex:1}
 .proposalDone{font-size:13px;color:var(--accent-dark)}
 .bringPlan{min-height:44px;border:0;background:transparent;color:#fff;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
+/* Notificaciones */
+.bell{position:relative;flex:none;display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.bell svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bell b{position:absolute;top:2px;right:1px;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:2px solid var(--paper);border-radius:12px;background:#d92d20;color:#fff;font-size:12px;font-weight:800;line-height:1}
+.todayList{display:grid;gap:5px;margin:2px 0 0;padding:0;list-style:none;color:#fff;font-size:16px;font-weight:600;line-height:1.35}
+.todayList li{padding-left:15px;text-indent:-15px}
+.todayList li::before{content:"";display:inline-block;width:6px;height:6px;margin-right:9px;border-radius:50%;background:rgba(255,255,255,.75);vertical-align:middle}

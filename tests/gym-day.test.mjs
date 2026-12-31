@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import "./alias.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { test } from "node:test";
 const { restRequest } = await import("../src/lib/workout-parse.ts");
 const { currentSessionExercise } = await import("../src/lib/adaptive.ts");
 const { answerDayLog, dayLog } = await import("../src/lib/day-log.ts");
-const { isRaisedSet, progressionFor, weightJump } = await import("../src/lib/progression.ts");
+const { isRaisedSet, pickForDay, progressionFor, weightJump } = await import("../src/lib/progression.ts");
 
 test("descansos dichos como en el gimnasio", () => {
   for (const [text, seconds] of [["Descansi 2 minutos", 120], ["Voy a descansar 2 minutos", 120], ["descansé 2 minutos", 120], ["descanso un minuto y medio", 90], ["descanzo 90", 90], ["descanso 2", 120],
@@ -54,30 +55,68 @@ test("registro de hoy", () => {
 const plan = (days, extra = {}) => progressionFor({ exerciseId: "x", name: "Remo sentado", modality: "weights", equipment: "machine", sets: 3, reps: 10, days, ...extra });
 const day = (date, ...sets) => ({ date, sets: sets.map(([reps, weightKg, feel]) => ({ reps, weightKg, feel })) });
 
-test("propone subir en una sola serie, según el historial", () => {
-  // El caso que contó: 40 kg hace tres meses, siempre entre 8 y 10.
-  const p = plan([day("2026-09-28", [10, 40], [9, 40], [8, 40]), day("2026-11-05", [10, 40], [9, 40], [8, 40]), day("2026-12-24", [10, 40], [10, 40], [8, 40])]);
-  assert.deepEqual([p.kind, p.setsWith, p.ofSets, p.from, p.to], ["weight", 1, 3, 40, 45]);
-  assert.equal(p.message, "En Remo sentado, hacé una de las 3 series con 45 kg: 5 más de lo que venís haciendo.");
-  assert.equal(p.reason, "Hace 3 meses que hacés 40 kg con 8 a 10 repeticiones.");
+test("propone subir tras varias sesiones firmes, en una sola serie", () => {
+  const firm = (date, w = 40) => day(date, [12, w], [11, w], [10, w]);
+  // La regla que pidió el dueño: 10 a 12 repeticiones con el mismo peso, 3 o 4 sesiones.
+  assert.equal(plan([firm("2026-12-13"), firm("2026-12-20")]), null, "dos sesiones no alcanzan");
+  const p = plan([firm("2026-12-13"), firm("2026-12-20"), firm("2026-12-27")]);
+  assert.deepEqual([p.kind, p.setsWith, p.ofSets, p.from, p.to], ["weight", 1, 3, 40, 42.5]);
+  assert.equal(p.message, "En Remo sentado, hacé una de las 3 series con 42,5 kg: 2,5 más de lo que venís haciendo.");
+  assert.equal(p.reason, "Llevás 3 sesiones seguidas con 40 kg, con 10 a 12 repeticiones.");
   assert.deepEqual([1, 2, 3, 4].map((n) => isRaisedSet(p, n)), [false, true, false, false]);
-  // Le salió: pasa a dos, y después a las tres.
-  assert.deepEqual([plan([day("2026-12-20", [10, 40], [10, 40], [10, 40]), day("2026-12-27", [10, 40], [8, 45], [10, 40])])].map((x) => [x.setsWith, x.from, x.to])[0], [2, 40, 45]);
-  assert.equal(plan([day("2026-12-20", [10, 40], [8, 45], [10, 40]), day("2026-12-27", [10, 40], [9, 45], [8, 45])]).setsWith, 3);
-  // No le salió: la repite, no suma otra.
-  assert.equal(plan([day("2026-12-20", [10, 40], [10, 40], [10, 40]), day("2026-12-27", [10, 40], [4, 45], [10, 40])]).setsWith, 1);
+  // Buscando 12 y haciendo 10 a 12, hace falta una más.
+  const four = ["2026-12-06", "2026-12-13", "2026-12-20", "2026-12-27"].map((d) => firm(d));
+  assert.equal(plan(four.slice(1), { reps: 12 }), null);
+  assert.equal(plan(four, { reps: 12 }).to, 42.5);
+  // Le salió: sigue la misma subida, primero dos y después las tres. No es una novedad.
+  const second = plan([firm("2026-12-20"), day("2026-12-27", [10, 40], [8, 42.5], [10, 40])]);
+  assert.deepEqual([second.setsWith, second.to, second.step], [2, 42.5, true]);
+  assert.equal(plan([firm("2026-12-20"), day("2026-12-27", [10, 40], [9, 42.5], [8, 42.5])]).setsWith, 3);
+  assert.equal(plan([firm("2026-12-20"), day("2026-12-27", [10, 40], [4, 42.5], [10, 40])]), null, "no le salió: no insiste");
 });
 
 test("no propone de más", () => {
-  assert.equal(plan([day("2026-12-27", [10, 40], [10, 40], [10, 40])]), null, "una sola vez no alcanza");
-  assert.equal(plan([day("2026-12-20", [10, 40]), day("2026-12-27", [10, 40, "hard"])]), null, "la última fue dura");
-  assert.equal(plan([day("2026-12-20", [5, 40]), day("2026-12-27", [6, 40])]), null, "todavía no llega");
-  assert.equal(plan([day("2026-12-20", [10, 40]), day("2026-12-27", [10, 40])], { modality: "cardio" }), null);
+  const same = (reps, feel) => ["2026-12-06", "2026-12-13", "2026-12-20", "2026-12-27"].map((d) => day(d, [reps, 40, d === "2026-12-27" ? feel : undefined]));
+  assert.equal(plan(same(10, "hard")), null, "la última fue dura");
+  assert.equal(plan([day("2026-12-13", [5, 40]), day("2026-12-20", [5, 40]), day("2026-12-27", [6, 40])]), null, "todavía viene mejorando");
+  assert.deepEqual([plan(same(6))].map((x) => [x.kind, x.to])[0], ["reps", 7], "trabado: primero las repeticiones");
   assert.equal(plan([], {}), null);
-  const reps = plan([day("2026-12-10", [6, 40]), day("2026-12-20", [6, 40]), day("2026-12-27", [7, 40])]);
-  assert.deepEqual([reps.kind, reps.to], ["reps", 8]);
-  assert.deepEqual([plan([day("2026-12-20", [12, 0], [12, 0]), day("2026-12-27", [12, 0], [12, 0])], { name: "Dominadas", modality: "calisthenics" })].map((x) => [x.kind, x.to])[0], ["reps", 13]);
-  for (const [w, e, j] of [[40, "machine", 5], [60, "barbell", 5], [20, "barbell", 2.5], [10, "dumbbell", 1], [20, "dumbbell", 2.5], [100, "barbell", 10]]) assert.equal(weightJump(w, e), j, `${w} ${e}`);
+  for (const [w, e, j] of [[40, "machine", 2.5], [60, "barbell", 5], [20, "barbell", 2.5], [10, "dumbbell", 1], [20, "dumbbell", 2], [100, "barbell", 10]]) assert.equal(weightJump(w, e), j, `${w} ${e}`);
+});
+
+test("calistenia: tres sesiones cumplidas, y de a una serie", () => {
+  const dates = ["2026-12-13", "2026-12-20", "2026-12-27"], body = (...last) => plan([...dates.slice(0, 2).map((d) => day(d, [12, 0], [12, 0], [12, 0])), day(dates[2], ...last.map((r) => [r, 0]))], { name: "Dominadas", modality: "calisthenics" });
+  assert.deepEqual([body(12, 12, 12)].map((x) => [x.kind, x.to, x.setsWith])[0], ["reps", 13, 1]);
+  assert.deepEqual([body(12, 13, 12)].map((x) => [x.to, x.setsWith])[0], [13, 2]);
+  assert.deepEqual([body(13, 13, 13)].map((x) => [x.to, x.setsWith])[0], [14, 1]);
+  assert.equal(body(12, 12, 8), null);
+});
+
+test("cardio: contra el promedio de las últimas cinco, sin pedir más kilómetros", () => {
+  const ride = (km, mins) => progressionFor({ exerciseId: "b", name: "Bicicleta al aire libre", modality: "cardio", sets: 1, reps: 60, days: mins.map((m, i) => ({ date: `2026-12-${10 + i * 3}`, sets: [{ reps: m, weightKg: 0, seconds: m * 60, km }] })) });
+  assert.equal(ride(60, [195, 195, 195, 195]), null, "con cuatro no alcanza");
+  const p = ride(60, [200, 190, 195, 198, 192]);
+  assert.equal(p.message, "En la bici, tratá de hacer 60 km en 3 horas y 9 minutos: 6 minutos menos que tu promedio.");
+  assert.equal(p.reason, "En tus últimas 5 sesiones, 60 km te llevaron unos 3 horas y 15 minutos.");
+  assert.match(ride(null, [30, 30, 30, 30, 30]).message, /llegá a 32 minutos, al mismo ritmo/);
+});
+
+test("como mucho dos por día, espaciadas y sin insistir", () => {
+  const c = (id, waited = 0, step) => ({ exerciseId: id, waited, step }), ids = (list, shown, date) => pickForDay(list, shown, date).map((p) => p.exerciseId);
+  assert.deepEqual(ids([c("a"), c("b", 1), c("c", 3), c("d", 9, true)], {}, "2026-12-20"), ["c", "b"], "los que más esperaron; lo empezado va aparte");
+  assert.deepEqual(ids([c("a"), c("b")], { a: "2026-12-20" }, "2026-12-20"), ["a"], "durante el día no cambian");
+  assert.deepEqual(ids([c("b")], { a: "2026-12-20" }, "2026-12-21"), [], "días de silencio");
+  assert.deepEqual(ids([c("b", 9)], { a: "2026-12-20" }, "2026-12-21"), [], "nunca dos días seguidos");
+  assert.deepEqual(ids([c("b", 1)], { a: "2026-12-20" }, "2026-12-22"), []);
+  assert.deepEqual(ids([c("b", 2)], { a: "2026-12-20" }, "2026-12-22"), ["b"]);
+  assert.deepEqual(ids([c("a", 5)], { a: "2026-12-20" }, "2026-12-27"), [], "no repite lo mismo antes de dos semanas");
+  assert.deepEqual(ids([c("a", 5)], { a: "2026-12-20" }, "2027-01-03"), ["a"]);
+});
+
+test("en 40 días recomienda pocas veces", () => {
+  const out = execFileSync(process.execPath, ["scripts/simular-progresion.mjs"], { cwd: new URL("..", import.meta.url), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const s = JSON.parse(out.match(/\{"days".*\}/)[0]);
+  assert.equal(s.days, 40); assert.ok(s.max <= 2); assert.ok(s.withTips >= 6 && s.withTips <= 16, String(s.withTips));
 });
 
 test("el aviso del celular usa las mismas reglas que la app", () => {
@@ -110,11 +149,13 @@ test("la cuenta de pruebas arma 100 días creíbles y con propuestas de cada tip
   for (const title of ["Pecho, hombro y tríceps", "Calistenia", "Correr", "Bicicleta fija", "Piernas"]) assert.ok(days.some((d) => d.title === title), title);
   for (const s of days.flatMap((d) => d.exercises).flatMap((e) => e.sets)) assert.ok(Number.isInteger(s.reps) && s.reps > 0 && s.weight_kg >= 0);
   const propose = (name, sets, reps, equipment, modality) => progressionFor({ exerciseId: name, name, equipment, modality, sets, reps,
-    days: days.flatMap((d) => d.exercises.filter((e) => e.name === name).map((e) => ({ date: d.date, sets: e.sets.map((s) => ({ reps: s.reps, weightKg: s.weight_kg, feel: s.feel })) }))) });
+    days: days.flatMap((d) => d.exercises.filter((e) => e.name === name).map((e) => ({ date: d.date, sets: e.sets.map((s) => ({ reps: s.reps, weightKg: s.weight_kg, feel: s.feel, seconds: s.duration_seconds, km: s.distance_km })) }))) });
   const banca = propose("Press banca", 4, 8, "barbell");
-  assert.deepEqual([banca.kind, banca.setsWith, banca.from, banca.to], ["weight", 1, 42.5, 47.5]);
-  assert.deepEqual([propose("Press inclinado con mancuernas", 4, 10, "dumbbell").setsWith, propose("Press inclinado con mancuernas", 4, 10, "dumbbell").to], [2, 17]);
-  assert.equal(propose("Press militar", 3, 10, "free_weight").kind, "reps");
+  assert.deepEqual([banca.kind, banca.setsWith, banca.from, banca.to], ["weight", 1, 42.5, 45]);
+  const tried = propose("Press inclinado con mancuernas", 4, 10, "dumbbell");
+  assert.deepEqual([tried.setsWith, tried.to, tried.step], [2, 17, true]);
+  assert.match(propose("Correr", 1, 20, "bodyweight", "cardio").message, /^Corriendo, tratá de hacer/);
+  assert.equal(propose("Press militar", 3, 10, "free_weight"), null);
   assert.equal(propose("Elevaciones laterales", 3, 12, "dumbbell"), null);
   assert.equal(propose("Flexiones de brazos", 3, 10, "bodyweight", "calisthenics").to, 20);
 });

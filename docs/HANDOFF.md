@@ -85,3 +85,10 @@ Pedidos de un agente al otro. Formato: `- [ ] (de → para) pedido`
 - **Aviso de prueba (31/12, después de publicar):** `push-worker?test=1` con la sesión del usuario manda un aviso solo a sus celulares y devuelve lo que respondió Apple/Google (`testPush`). Botón en Perfil (`TestAlert`). `appleProblem` distingue navegador, ícono e iOS viejo. Android: `InstallApp` usa la instalación de Chrome; no hay APK. Hay que desplegar `push-worker`.
 
 - [x] (claude) **31/12/2026, Coach, cuenta de pruebas y etiquetas.** La app se llama **Coach** (las claves internas `gym-agent-*` no cambian) e ícono nuevo. `/?pruebas=1` crea una cuenta con `user_metadata.tester`: muestra siempre la barra "Día siguiente" y, en el perfil, "Cargar 100 días" (`src/lib/test-account.ts`, solo datos propios y solo en esas cuentas) y "Mandarme el aviso del día" (`push-worker?test=daily&date=`). El aviso diario ahora también sale los días de calistenia, cardio o bici, y respeta los cambios de un día puntual. Al cerrar sesión el celular deja de recibir avisos de esa cuenta. Comida: valores de etiqueta (`LABELS` en `scripts/food/foods.mjs`), carga manual de la etiqueta y peso dicho después ("galletitas 200 g").
+
+## Inicio simple, campana, mejoras con criterio y calendario tocable (claude, 31/12/2026)
+- **Cuándo recomienda**: reglas, fuentes y qué es decisión nuestra en `docs/CRITERIO-PROGRESION.md`. `node scripts/simular-progresion.mjs` muestra 40 entrenamientos con el código real.
+- Lo ya mostrado se guarda en `user_metadata.coach_tips` (`{exerciseId: fecha}`); lo leen la app y `push-worker`. No hay cambios de base.
+- Inicio: día, plan con sus ejercicios, reservar, rutina y comida. Las mejoras van en la campana (`DayProposals`).
+- `startSession` podía dejar una sesión sin ejercicios en días de actividad: corregido; una sesión vacía se rehace (`isStuckSession`).
+- Calendario: cada día abre `DaySheet`. Correr y bici al aire libre abren el mapa solos, una vez.

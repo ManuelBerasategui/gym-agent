@@ -48,8 +48,8 @@ export function buildHistory(today: string, catalog: Catalog): SeedDay[] {
     const progress = nth / Math.max(1, same.length - 1);
     const grow = (from: number, to: number) => Math.round(from + (to - from) * progress);
     if (what === "calisthenics") return { date, title: "Calistenia", exercises: BODY.map(([name, sets, from, to]) => ({ name,
-      // Las últimas dos veces cumple parejo: ahí corresponde proponer más repeticiones.
-      sets: Array.from({ length: sets }, (_, i) => ({ reps: left < 2 ? to : Math.max(1, grow(from, to) - i), weight_kg: 0, feel: i === sets - 1 ? "ok" as const : "easy" as const })) })) };
+      // Las últimas tres veces cumple parejo: ahí corresponde proponer más repeticiones.
+      sets: Array.from({ length: sets }, (_, i) => ({ reps: left < 3 ? to : Math.max(1, grow(from, to) - i), weight_kg: 0, feel: i === sets - 1 ? "ok" as const : "easy" as const })) })) };
     if (what === "cardio" || what === "bike_fixed") {
       const run = what === "cardio", minutes = run ? grow(18, 35) : grow(25, 45), km = Math.round(minutes / (run ? grow(400, 345) / 60 : 2.6) * 100) / 100;
       return { date, title: run ? "Correr" : "Bicicleta fija", exercises: [{ name: run ? "Correr" : "Bicicleta fija", sets: [{ reps: minutes, weight_kg: 0, feel: "ok", duration_seconds: minutes * 60, distance_km: km }] }] };
@@ -121,6 +121,7 @@ export async function loadTestHistory(): Promise<void> {
     return e ? [{ name, sets: e.default_sets, reps: e.default_reps, weightKg: Number(e.default_weight_kg), known: true }] : [];
   }));
   await loadDemoMeals(uid);
+  fail((await supabase.auth.updateUser({ data: { coach_tips: null } })).error);
   clearConversation();
   // Lo que ya se había contestado hoy no cuenta para el historial nuevo.
   try { window.localStorage.removeItem("gym-agent-day-proposals"); } catch { /* sin acción */ }
